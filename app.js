@@ -1,0 +1,706 @@
+// DEDP SIP Builder – main app. Everything stays in this browser (IndexedDB) until the user downloads.
+
+const APP = { version: "1.0", gcash: { number: "", qr: "" } }; // fill in to show the GCash block on the Support page
+const SIP_ = "Continue (SIP 2023–2028)";
+const STATUSES = [SIP_, "Continue – modify (SIP 2023–2028)", "Stop (SIP 2023–2028)", "Continue (school initiative)", "Continue (DepEd program)", "New (proposed)"];
+const DEFAULT_NA = { o3_9: "No JDVP voucher arrangement in the SIP; confirm with the SDO.", o4_11: "PISA is a national sample assessment; no school-level target.",
+  l_3: "No PPP classroom project.", l_4: "The school is connected to the grid.", l_4j: "The school is connected to the grid.", l_4s: "The school is connected to the grid.",
+  o5_als: "No ALS learners in the school; out-of-school children are referred to the District ALS program.", o5_x: "Applies to Senior High School only." };
+const THEMES = {
+  Crimson: { main: "2F2F33", cover: "A3161D", cover_text: "F8DADA", accent: "E3B341", gold: "F2D27E", lgold: "FFF6DE", lblue: "F6E5E5" },
+  Teal: { main: "0E5A64", cover: "0E5A64", cover_text: "D7EEF0", accent: "F4A62A", gold: "F7CD82", lgold: "FEF5E4", lblue: "E0F0F1" },
+  Navy: { main: "1F3864", cover: "1F3864", cover_text: "D9E2F3", accent: "C9A227", gold: "F4D68C", lgold: "FFF7E0", lblue: "DEEAF6" },
+  Forest: { main: "1E5631", cover: "1E5631", cover_text: "D8EFDD", accent: "E0A526", gold: "F3D98B", lgold: "FDF8E6", lblue: "E2F0E5" },
+  Maroon: { main: "5C1A1E", cover: "7B1E22", cover_text: "F3D9DA", accent: "D9A52B", gold: "F3D58A", lgold: "FFF6E0", lblue: "F5E3E4" },
+  Royal: { main: "3B2A6B", cover: "4B2E83", cover_text: "E6DDF5", accent: "E0B33A", gold: "F2D88F", lgold: "FFF8E3", lblue: "ECE6F7" },
+  Earth: { main: "4E3B24", cover: "7A5427", cover_text: "F2E6D6", accent: "D98E04", gold: "F1D08A", lgold: "FFF6E5", lblue: "F3EBDD" },
+};
+
+let state = null;
+let SIPIMG = []; // images found in the uploaded SIP (kept in memory only)
+let LASTKPI = null;
+
+// ============================================================== helpers
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "class") el.className = v;
+    else if (k === "html") el.innerHTML = v;
+    else if (v !== null && v !== undefined && v !== false) el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) el.append(k.nodeType ? k : document.createTextNode(k));
+  return el;
+}
+function toast(msg, bad) {
+  const t = h("div", { class: "toast" + (bad ? " bad" : "") }, msg);
+  document.body.append(t); setTimeout(() => t.remove(), bad ? 6000 : 3000);
+}
+function nextCode(st) { let n = 1; while (st.ppas.some((p) => p.code === "P" + n)) n++; return "P" + n; }
+function struct() { return STRUCTURES[state.levels] || STRUCTURES.K6; }
+function groupsOf(items) {
+  const out = [];
+  for (const i of items) {
+    const g = out[out.length - 1];
+    if (g && g.no === i.no && g.title === i.title && g.outcome === i.outcome) g.items.push(i);
+    else out.push({ no: i.no, title: i.title, outcome: i.outcome, items: [i] });
+  }
+  return out;
+}
+const _p = (s) => { s = String(s ?? "").trim(); if (s.includes("|")) { const [a, b] = s.split("|"); return [a.trim(), b.trim()]; } return ["", s]; };
+
+// ============================================================== state
+function blankState() {
+  return {
+    v: 1, levels: "K6",
+    school: { name: "", short: "", id: "", address: "", district: "", division: "Schools Division of Aklan", region: "Region VI – Western Visayas",
+      head: "", head_pos: "", psds: "", psds_pos: "Public Schools District Supervisor", sds: "FELICIANO C. BUENAFE JR., CESO V",
+      sds_pos: "Schools Division Superintendent, SDO Aklan", motto: "", cover_line: "Kindergarten to Grade 6", sip_period: "2023–2028", teachers: "" },
+    theme: { ...THEMES.Navy }, themeName: "Navy",
+    images: { seal: null, cover: null, photo: null }, photo_caption: "",
+    trend: [], personnel: [], facts: [], team: [],
+    targets: {}, ppas: [], narr: {}, org: { S: [], W: [], O: [], T: [] },
+    fin: [], finRows: [], aip: [], aipYear: "", notes: { fin: "", data: "" },
+  };
+}
+
+// IndexedDB autosave
+const DB = {
+  open() { return new Promise((res, rej) => { const r = indexedDB.open("dedp-sip-builder", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
+  async get(k) { const db = await this.open(); return new Promise((res) => { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); },
+  async set(k, v) { const db = await this.open(); return new Promise((res) => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = res; t.onerror = res; }); },
+};
+// several schools can be kept on one computer (admin / district coordinator encoding for schools)
+let CUR = "s1", INDEX = {};
+let saveTimer = null;
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    INDEX[CUR] = state.school.short || state.school.name || "New school";
+    await DB.set("school:" + CUR, JSON.stringify(state)).catch(() => {});
+    await DB.set("index", JSON.stringify(INDEX)); await DB.set("current", CUR);
+    $("#saved").textContent = `${INDEX[CUR]} – saved ${new Date().toLocaleTimeString()}`;
+  }, 500);
+}
+async function openSchool(key) {
+  const d = await DB.get("school:" + key);
+  CUR = key; state = d ? Object.assign(blankState(), JSON.parse(d)) : blankState(); SIPIMG = []; ensureTargets();
+  await DB.set("current", CUR); save();
+}
+async function newSchool() { let n = 1; while (INDEX["s" + n]) n++; INDEX["s" + n] = "New school"; await openSchool("s" + n); go("start"); }
+async function deleteSchool(key) {
+  delete INDEX[key]; const db = await DB.open(); db.transaction("kv", "readwrite").objectStore("kv").delete("school:" + key);
+  await DB.set("index", JSON.stringify(INDEX));
+  if (key === CUR) { const k = Object.keys(INDEX)[0]; if (k) await openSchool(k); else await newSchool(); }
+  go("start");
+}
+async function backupAll() {
+  const all = {}; for (const k of Object.keys(INDEX)) all[k] = await DB.get("school:" + k);
+  download(new Blob([JSON.stringify({ dedpBackup: 1, index: INDEX, schools: all })], { type: "application/json" }), `DEDP SIP Builder backup ${new Date().toISOString().slice(0, 10)}.json`);
+}
+
+// ============================================================== reading the SIP
+async function onSipFile(file) {
+  if (!/\.docx$/i.test(file.name)) { toast("Please upload the SIP as a Word file (.docx). Save a .doc or PDF as .docx first.", true); return; }
+  $("#start-status").innerHTML = "<p>Reading the SIP… this can take a minute for a large file.</p>";
+  try {
+    const r = await readSipDocx(file);
+    SIPIMG = r.images; LASTKPI = r.kpi;
+    const s = state.school, inf = r.info;
+    for (const k of ["name", "short", "id", "head", "head_pos", "address", "district"]) if (inf[k] && !s[k]) s[k] = inf[k];
+    if (inf.levels) state.levels = inf.levels;
+    s.cover_line = { K6: "Kindergarten to Grade 6", K10: "Kindergarten to Grade 10", K12: "Kindergarten to Grade 12", SEC: "Grades 7 to 12" }[state.levels];
+    const ids = new Set(struct().map((i) => i.id));
+    let nk = 0;
+    for (const [id, v] of Object.entries(r.kpi)) {
+      if (!ids.has(id)) continue;
+      const cur = state.targets[id];
+      if (cur && cur.touched) continue;
+      state.targets[id] = { src: "SIP", base: v.vals[0] || "NDA", t: [v.vals[1], v.vals[2], v.vals[3]], bc2: "", bc3: "", note: v.so, from: v.text };
+      nk++;
+    }
+    let np = 0;
+    for (const p of r.projects) {
+      if (state.ppas.some((x) => x.name.toUpperCase() === p.name.toUpperCase())) continue;
+      state.ppas.push({ code: nextCode(state), name: p.name, acr: p.acr, status: SIP_, outcome: 2, lead: "", desc: "", found: true });
+      np++;
+    }
+    ensureTargets();
+    save();
+    $("#start-status").innerHTML = "";
+    $("#start-status").append(h("div", { class: "card ok" },
+      h("h3", {}, "Read from the SIP"),
+      h("ul", {},
+        h("li", {}, `School: ${s.name || "(not found – type it in the School tab)"}${s.id ? " • School ID " + s.id : ""}`),
+        h("li", {}, `Levels: ${{ K6: "Kindergarten to Grade 6", K10: "K to Grade 10", K12: "K to Grade 12", SEC: "Secondary" }[state.levels]} (change it in the School tab if wrong)`),
+        h("li", {}, `${nk} KPI targets copied from the SIP tables (check them in the Targets tab)`),
+        h("li", {}, `${np} project names found (check names, meanings and outcomes in the Projects tab)`),
+        h("li", {}, `${r.images.length} pictures found (${r.images.filter((i) => i.inHeader).length} in the header/footer) – choose the seal and photos in the School tab`)),
+      h("p", { class: "muted" }, "Targets the app cannot read (photos of tables, unusual layouts) stay as NEW – type them from the SIP. Next: School tab."),
+      h("button", { onclick: () => go("school") }, "Next: School →")));
+  } catch (e) {
+    console.error(e);
+    $("#start-status").innerHTML = `<div class="card bad">Could not read this file: ${esc(e.message)}. Make sure it is a Word .docx file.</div>`;
+  }
+}
+
+function ensureTargets() {
+  for (const i of struct()) {
+    if (state.targets[i.id]) continue;
+    if (DEFAULT_NA[i.id]) state.targets[i.id] = { src: "NA", base: "", t: ["", "", ""], bc2: "", bc3: "", note: DEFAULT_NA[i.id] };
+    else if (state.levels === "K6" && i.outcome === 5) state.targets[i.id] = { src: "NA", base: "", t: ["", "", ""], bc2: "", bc3: "", note: DEFAULT_NA[i.id] || "Not applicable to an elementary school." };
+    else if (state.levels === "SEC" && i.level && /Elementary|Kindergarten/.test(i.level)) state.targets[i.id] = { src: "NA", base: "", t: ["", "", ""], bc2: "", bc3: "", note: "No elementary level in the school." };
+    else state.targets[i.id] = { src: "NEW", base: "NDA", t: ["", "", ""], bc2: "", bc3: "", note: "" };
+  }
+}
+
+// ============================================================== tabs
+const TABS = [["start", "1 Start"], ["school", "2 School"], ["targets", "3 Targets"], ["projects", "4 Projects"], ["narr", "5 Narrative"], ["fin", "6 Financial Plan"], ["gen", "7 Generate"], ["help", "Help"], ["about", "About"], ["support", "Support"]];
+function go(tab) {
+  $$("nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  const main = $("#main"); main.innerHTML = "";
+  ({ start: viewStart, school: viewSchool, targets: viewTargets, projects: viewProjects, narr: viewNarr, fin: viewFin, gen: viewGen, help: viewHelp, about: viewAbout, support: viewSupport })[tab](main);
+  window.scrollTo(0, 0);
+}
+
+// ---------------------------------------------------------------- Start
+function viewStart(m) {
+  m.append(h("h2", {}, "Start"),
+    h("p", {}, "Upload the school's SIP 2023–2028 as a Word file (.docx). The app reads the KPI tables, project names and pictures. Everything stays on this computer."),
+    h("div", { class: "card" },
+      h("label", { class: "big" }, "SIP Word file (.docx) ", h("input", { type: "file", accept: ".docx", onchange: (e) => e.target.files[0] && onSipFile(e.target.files[0]) })),
+      h("div", { id: "start-status" })),
+    h("div", { class: "card" },
+      h("h3", {}, "Schools on this computer"),
+      h("p", { class: "muted" }, "An administrator or district coordinator can prepare the files for several schools here – each school is kept separately. Now working on: ", h("b", {}, INDEX[CUR] || "New school")),
+      h("table", {}, ...Object.entries(INDEX).map(([k, n]) => h("tr", { class: k === CUR ? "cur" : "" }, h("td", {}, n),
+        h("td", {}, k === CUR ? h("b", {}, "open") : h("button", { class: "tiny", onclick: async () => { await openSchool(k); go("school"); } }, "Open")),
+        h("td", {}, h("button", { class: "tiny ghost", onclick: () => confirm(`Delete ${n} from this computer?`) && deleteSchool(k) }, "Delete"))))),
+      h("div", { class: "row" }, h("button", { class: "small", onclick: newSchool }, "+ Add another school"),
+        h("button", { class: "small ghost", onclick: backupAll }, "Back up all schools"))),
+    h("div", { class: "card" },
+      h("h3", {}, "Drafts"),
+      h("p", { class: "muted" }, "Your work is saved in this browser automatically. To move it to another computer or keep a backup, download the draft file."),
+      h("div", { class: "row" },
+        h("button", { onclick: exportDraft }, "Download draft file"),
+        h("label", { class: "btn" }, "Open a draft or backup file", h("input", { type: "file", accept: ".json", hidden: true, onchange: (e) => e.target.files[0] && importDraft(e.target.files[0]) })),
+        h("button", { class: "danger", onclick: () => { if (confirm("Clear this school's draft and start over?")) { state = blankState(); SIPIMG = []; ensureTargets(); save(); go("start"); } } }, "Clear this school"))));
+}
+function exportDraft() {
+  const b = new Blob([JSON.stringify(state)], { type: "application/json" });
+  download(b, `${(state.school.short || "school").replace(/[^\w -]/g, "")} - DEDP draft.json`);
+}
+async function importDraft(f) {
+  try {
+    const j = JSON.parse(await f.text());
+    if (j.dedpBackup) {
+      for (const [k, v] of Object.entries(j.schools)) { let key = k; while (INDEX[key]) key += "b"; INDEX[key] = j.index[k] || "School"; await DB.set("school:" + key, v); }
+      await DB.set("index", JSON.stringify(INDEX)); toast(`${Object.keys(j.schools).length} schools restored.`); go("start"); return;
+    }
+    let n = 1; while (INDEX["s" + n]) n++; CUR = "s" + n;
+    state = Object.assign(blankState(), j); ensureTargets(); save(); toast("Draft opened as a new school."); go("school");
+  }
+  catch (e) { toast("That is not a draft file of this app.", true); }
+}
+
+// ---------------------------------------------------------------- School
+function field(obj, key, label, opts = {}) {
+  const inp = h(opts.area ? "textarea" : "input", { value: obj[key] ?? "", placeholder: opts.ph || "", rows: opts.area ? 3 : null,
+    oninput: (e) => { obj[key] = e.target.value; save(); if (opts.onchange) opts.onchange(); } });
+  if (opts.area) inp.value = obj[key] ?? "";
+  return h("label", { class: "f" + (opts.wide ? " wide" : "") }, h("span", {}, label), inp);
+}
+function tableEditor(rows, cols, opts = {}) {
+  const wrap = h("div", { class: "tbl" });
+  const draw = () => {
+    wrap.innerHTML = "";
+    const t = h("table", {}, h("tr", {}, ...cols.map((c) => h("th", { style: c.w ? `width:${c.w}` : null }, c.label)), h("th", {}, "")));
+    rows.forEach((r, k) => t.append(h("tr", {}, ...cols.map((c, j) => h("td", {},
+      h(c.area ? "textarea" : "input", { value: r[j] ?? "", rows: c.area ? 2 : null, oninput: (e) => { r[j] = e.target.value; save(); } }))),
+      h("td", {}, h("button", { class: "x", title: "Remove row", onclick: () => { rows.splice(k, 1); save(); draw(); } }, "×")))));
+    wrap.append(t, h("button", { class: "small", onclick: () => { rows.push(cols.map(() => "")); save(); draw(); } }, "+ Add row"));
+    $$("textarea", wrap).forEach((a, i) => (a.value = a.getAttribute("value") || ""));
+  };
+  draw();
+  return wrap;
+}
+function listEditor(arr, label) {
+  const ta = h("textarea", { rows: 5, oninput: (e) => { arr.splice(0, arr.length, ...e.target.value.split("\n").map((s) => s.trim()).filter(Boolean)); save(); } });
+  ta.value = arr.join("\n");
+  return h("label", { class: "f wide" }, h("span", {}, label + " (one per line)"), ta);
+}
+
+function viewSchool(m) {
+  const s = state.school;
+  m.append(h("h2", {}, "School"),
+    h("div", { class: "card" }, h("h3", {}, "Basic information"),
+      h("div", { class: "grid" },
+        field(s, "name", "School name (capitals)"), field(s, "short", "Short name (e.g. Bubog ES)"), field(s, "id", "School ID"),
+        field(s, "address", "Address"), field(s, "district", "District"), field(s, "division", "Division"),
+        field(s, "head", "School Head"), field(s, "head_pos", "Position (e.g. Principal I)"), field(s, "teachers", "Number of teachers"),
+        field(s, "psds", "PSDS"), field(s, "psds_pos", "PSDS position"), field(s, "sds", "SDS"), field(s, "sds_pos", "SDS position"),
+        field(s, "motto", "Motto / tagline (from the SIP)", { wide: true }), field(s, "cover_line", "Cover line (offering, founding year)", { wide: true })),
+      h("label", { class: "f" }, h("span", {}, "Levels offered"),
+        h("select", { onchange: (e) => { state.levels = e.target.value; ensureTargets(); save(); toast("Indicator list updated for the levels offered."); } },
+          ...[["K6", "Kindergarten to Grade 6"], ["K10", "Integrated: K to Grade 10"], ["K12", "Integrated: K to Grade 12"], ["SEC", "Secondary: Grades 7 to 12"]].map(([v, t]) => h("option", { value: v, selected: state.levels === v }, t))))),
+    h("div", { class: "card" }, h("h3", {}, "Seal, cover photo and colors"), imagePickers()),
+    h("div", { class: "card" }, h("h3", {}, "Profile facts"), h("p", { class: "muted" }, "Item and details, e.g. Founded | 1930. Cite the SIP where a fact comes from it."),
+      tableEditor(state.facts, [{ label: "Item", w: "25%" }, { label: "Details", area: true }])),
+    h("div", { class: "card" }, h("h3", {}, "Enrolment trend"),
+      tableEditor(state.trend, [{ label: "School year", w: "20%" }, { label: "Enrolment", w: "15%" }, { label: "Source / note" }])),
+    h("div", { class: "card" }, h("h3", {}, "Personnel"), tableEditor(state.personnel, [{ label: "Position" }, { label: "Number", w: "15%" }])),
+    h("div", { class: "card" }, h("h3", {}, "School Planning Team"),
+      h("p", { class: "muted" }, "Paste from Word or Excel: one member per line, Name | Position | Role (tabs also work)."),
+      h("textarea", { id: "teampaste", rows: 3, placeholder: "JUAN DELA CRUZ | Teacher III | Member" }),
+      h("button", { class: "small", onclick: () => { const t = $("#teampaste").value.split("\n").map((l) => l.split(/\t|\|/).map((x) => x.trim())).filter((r) => r[0]); state.team.push(...t.map((r) => [r[0], r[1] || "", r[2] || "Member"])); save(); go("school"); } }, "Add pasted members"),
+      tableEditor(state.team, [{ label: "Name" }, { label: "Position / sector" }, { label: "Role in SPT", w: "20%" }])),
+    h("div", { class: "card" }, h("h3", {}, "Organizational SWOT (whole school)"),
+      h("p", { class: "muted" }, "Strengths and weaknesses are facts; opportunities and threats are IF …, THEN … statements."),
+      h("div", { class: "grid2" }, listEditor(state.org.S, "Strengths"), listEditor(state.org.W, "Weaknesses"), listEditor(state.org.O, "Opportunities"), listEditor(state.org.T, "Threats"))),
+    h("button", { onclick: () => go("targets") }, "Next: Targets →"));
+}
+
+// images: seal (round crop), cover (2.35:1), photo (1.44:1)
+function imagePickers() {
+  const box = h("div", {});
+  const prev = (k, w) => state.images[k] ? h("img", { src: state.images[k], style: `width:${w}px;border:1px solid #ccc;background:#fff` }) : h("div", { class: "ph", style: `width:${w}px` }, "none yet");
+  const row = h("div", { class: "row", style: "align-items:flex-end" },
+    h("div", {}, h("b", {}, "School seal"), h("br"), prev("seal", 110)),
+    h("div", {}, h("b", {}, "Cover photo"), h("br"), prev("cover", 260)),
+    h("div", {}, h("b", {}, "Contents-page photo"), h("br"), prev("photo", 170)));
+  const theme = h("div", { class: "row" }, h("b", {}, "Colors: "),
+    ...Object.keys(THEMES).map((n) => h("button", { class: "swatch" + (state.themeName === n ? " on" : ""), style: `background:#${THEMES[n].cover};color:#fff`, onclick: () => { state.theme = { ...THEMES[n] }; state.themeName = n; save(); go("school"); } }, n)),
+    h("button", { class: "small", onclick: () => themeFromSeal() }, "Match the seal"),
+    h("span", { class: "muted" }, " Pick colors that differ from nearby schools."));
+  const pool = h("div", { class: "pool" });
+  const own = h("label", { class: "btn small" }, "Upload a picture", h("input", { type: "file", accept: "image/*", hidden: true, onchange: async (e) => { const f = e.target.files[0]; if (!f) return; const src = await fileToDataUrl(f); SIPIMG.unshift({ name: f.name, src, inHeader: false }); drawPool(); } }));
+  const drawPool = () => {
+    pool.innerHTML = "";
+    if (!SIPIMG.length) pool.append(h("p", { class: "muted" }, "Pictures from the uploaded SIP appear here. You can also upload your own."));
+    SIPIMG.slice(0, 120).forEach((im) => pool.append(h("div", { class: "thumb" }, h("img", { src: im.src, title: im.name }),
+      h("div", {}, im.inHeader ? h("small", { class: "tag" }, "header/footer") : "",
+        h("button", { class: "tiny", onclick: () => cropDialog(im.src, "seal") }, "Seal"),
+        h("button", { class: "tiny", onclick: () => cropDialog(im.src, "cover") }, "Cover"),
+        h("button", { class: "tiny", onclick: () => cropDialog(im.src, "photo") }, "Photo")))));
+  };
+  drawPool();
+  box.append(row, theme, h("div", { class: "row" }, own, field(state, "photo_caption", "Caption of the contents-page photo", { wide: true })), pool);
+  return box;
+}
+function fileToDataUrl(f) { return new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); }); }
+function loadImg(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }); }
+
+async function cropDialog(src, kind) {
+  const im = await loadImg(src);
+  const ratio = kind === "seal" ? 1 : kind === "cover" ? 2.35 : 340 / 236;
+  const maxW = Math.min(760, window.innerWidth - 80), sc = Math.min(maxW / im.width, 480 / im.height, 1);
+  const cv = h("canvas", { width: Math.round(im.width * sc), height: Math.round(im.height * sc), style: "cursor:crosshair;max-width:100%" });
+  let bw = Math.min(im.width, im.height * ratio) * (kind === "seal" ? 0.6 : 1), cx = im.width / 2, cy = im.height / 2;
+  const draw = () => {
+    const c = cv.getContext("2d"); c.drawImage(im, 0, 0, cv.width, cv.height);
+    const bh = bw / ratio; c.strokeStyle = "#ff0040"; c.lineWidth = 2;
+    if (kind === "seal") { c.beginPath(); c.arc(cx * sc, cy * sc, (bw / 2) * sc, 0, 7); c.stroke(); }
+    else c.strokeRect((cx - bw / 2) * sc, (cy - bh / 2) * sc, bw * sc, bh * sc);
+  };
+  cv.addEventListener("click", (e) => { const r = cv.getBoundingClientRect(); cx = (e.clientX - r.left) / r.width * im.width; cy = (e.clientY - r.top) / r.height * im.height; draw(); });
+  const sl = h("input", { type: "range", min: 5, max: 100, value: Math.round(bw / Math.min(im.width, im.height * ratio) * 100), oninput: (e) => { bw = Math.min(im.width, im.height * ratio) * e.target.value / 100; draw(); } });
+  const dlg = h("div", { class: "modal" }, h("div", { class: "modal-in" },
+    h("h3", {}, kind === "seal" ? "Seal: click its center, then size the circle" : "Click the center of the area to keep; adjust the size"),
+    cv, h("div", { class: "row" }, "Size ", sl),
+    h("div", { class: "row" },
+      h("button", { onclick: () => { state.images[kind] = cropTo(im, cx, cy, bw, ratio, kind); if (kind === "seal" && !state.themeName) themeFromSeal(); save(); dlg.remove(); go("school"); } }, "Use this"),
+      h("button", { class: "ghost", onclick: () => dlg.remove() }, "Cancel"))));
+  document.body.append(dlg); draw();
+}
+function cropTo(im, cx, cy, bw, ratio, kind) {
+  const bh = bw / ratio;
+  const W = kind === "seal" ? 600 : kind === "cover" ? 1200 : 900, H = Math.round(W / ratio);
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const c = cv.getContext("2d");
+  if (kind === "seal") { c.beginPath(); c.arc(W / 2, H / 2, W / 2 - 1, 0, 7); c.clip(); }
+  else { c.fillStyle = "#fff"; c.fillRect(0, 0, W, H); }
+  c.drawImage(im, cx - bw / 2, cy - bh / 2, bw, bh, 0, 0, W, H);
+  return kind === "seal" ? cv.toDataURL("image/png") : cv.toDataURL("image/jpeg", 0.9);
+}
+async function themeFromSeal() {
+  if (!state.images.seal) { toast("Choose the seal first.", true); return; }
+  const im = await loadImg(state.images.seal);
+  const cv = document.createElement("canvas"); cv.width = 80; cv.height = 80; const c = cv.getContext("2d"); c.drawImage(im, 0, 0, 80, 80);
+  const d = c.getImageData(0, 0, 80, 80).data; const bins = {};
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 200) continue;
+    const [hh, ss, ll] = rgb2hsl(d[i], d[i + 1], d[i + 2]);
+    if (ss < 0.35 || ll < 0.15 || ll > 0.8) continue;
+    const k = Math.round(hh * 24) % 24; bins[k] = (bins[k] || 0) + 1;
+  }
+  const top = Object.entries(bins).sort((a, b) => b[1] - a[1])[0];
+  if (!top) { toast("The seal has no strong color; pick a preset.", true); return; }
+  const hue = (+top[0]) / 24;
+  const hx = (l, s) => hsl2hex(hue, s, l);
+  state.theme = { main: hx(0.2, 0.45), cover: hx(0.3, 0.65), cover_text: hx(0.92, 0.6), accent: "E3B341", gold: "F2D27E", lgold: "FFF6DE", lblue: hx(0.94, 0.45) };
+  state.themeName = "Seal"; save(); go("school");
+}
+function rgb2hsl(r, g, b) { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b); let hh = 0, s = 0; const l = (mx + mn) / 2;
+  if (mx !== mn) { const d = mx - mn; s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn); hh = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; hh /= 6; } return [hh, s, l]; }
+function hsl2hex(hh, s, l) { const f = (n) => { const k = (n + hh * 12) % 12, a = s * Math.min(l, 1 - l); const c = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); return Math.round(c * 255).toString(16).padStart(2, "0"); }; return (f(0) + f(8) + f(4)).toUpperCase(); }
+
+// ---------------------------------------------------------------- Targets
+function viewTargets(m) {
+  ensureTargets();
+  let only = false;
+  const body = h("div", {});
+  const draw = () => {
+    body.innerHTML = "";
+    let cur = null;
+    const t = h("table", { class: "targets" }, h("tr", {}, ...["Indicator", "Type", "Baseline 2025", "2026", "2027", "2028", "Basecamp 2", "Basecamp 3", "Source / remarks"].map((x) => h("th", {}, x))));
+    for (const i of struct()) {
+      const g = state.targets[i.id];
+      const missing = g.src !== "NA" && g.t.some((x) => !String(x || "").trim());
+      if (only && !missing) continue;
+      if (i.outcome !== cur) { cur = i.outcome; t.append(h("tr", { class: "oc" }, h("td", { colspan: 9 }, OUTCOMES[cur]))); }
+      const inp = (val, set, ph) => h("input", { value: val ?? "", placeholder: ph || "", disabled: g.src === "NA", oninput: (e) => { set(e.target.value); g.touched = true; save(); } });
+      t.append(h("tr", { class: g.src.toLowerCase() + (missing ? " miss" : "") },
+        h("td", { class: "ind" }, h("b", {}, `${i.outcome < 6 ? "O" + i.outcome : "L"} #${i.no} `), i.title.length > 90 ? i.title.slice(0, 88) + "…" : i.title, i.level ? h("div", { class: "lv" }, i.level) : ""),
+        h("td", {}, h("select", { onchange: (e) => { g.src = e.target.value; g.touched = true; if (g.src === "NEW" && !g.base) g.base = "NDA"; save(); draw(); } },
+          ...["SIP", "NEW", "NA"].map((v) => h("option", { value: v, selected: g.src === v }, v)))),
+        h("td", {}, inp(g.base, (v) => (g.base = v), "NDA")),
+        h("td", {}, inp(g.t[0], (v) => (g.t[0] = v))), h("td", {}, inp(g.t[1], (v) => (g.t[1] = v))), h("td", {}, inp(g.t[2], (v) => (g.t[2] = v))),
+        h("td", {}, inp(g.bc2, (v) => (g.bc2 = v), g.src === "SIP" ? "= 2028" : "")), h("td", {}, inp(g.bc3, (v) => (g.bc3 = v), g.src === "SIP" ? "= 2028" : "")),
+        h("td", {}, h("input", { value: g.note || "", title: g.from || "", placeholder: g.src === "SIP" ? "SO number and notes" : "", oninput: (e) => { g.note = e.target.value; save(); } }))));
+    }
+    body.append(t);
+  };
+  m.append(h("h2", {}, "Targets (dashboard)"),
+    h("div", { class: "card" },
+      h("p", {}, h("b", {}, "SIP"), " = copied from the SIP KPI table: baseline is the SIP's 2025 column, then 2026–2028, unchanged. ",
+        h("b", {}, "NEW"), " = the SIP never measured it: baseline NDA, targets set by the School Planning Team. ", h("b", {}, "NA"), " = not applicable."),
+      h("p", { class: "muted" }, "Write a number of teachers or learners with a bar: 39|100% means 39 teachers, target 100%. Hover over a remark to see the SIP row it came from. Basecamps 2 and 3 of SIP rows default to the 2028 target."),
+      h("label", {}, h("input", { type: "checkbox", onchange: (e) => { only = e.target.checked; draw(); } }), " Show only rows with missing targets")),
+    body, h("button", { onclick: () => go("projects") }, "Next: Projects →"));
+  draw();
+}
+
+// ---------------------------------------------------------------- Projects
+function viewProjects(m) {
+  const body = h("div", {});
+  const draw = () => {
+    body.innerHTML = "";
+    const t = h("table", { class: "ppas" }, h("tr", {}, ...["Project name", "Meaning of the acronym", "Status", "Outcome", "Lead person", "Description", ""].map((x) => h("th", {}, x))));
+    state.ppas.forEach((p, k) => {
+      const inp = (key, area) => { const el = h(area ? "textarea" : "input", { value: p[key] ?? "", rows: area ? 2 : null, oninput: (e) => { p[key] = e.target.value; save(); } }); if (area) el.value = p[key] || ""; return el; };
+      t.append(h("tr", {}, h("td", {}, inp("name")), h("td", {}, inp("acr", true)),
+        h("td", {}, h("select", { onchange: (e) => { p.status = e.target.value; save(); } }, ...STATUSES.map((s) => h("option", { selected: p.status === s }, s)))),
+        h("td", {}, h("select", { onchange: (e) => { p.outcome = +e.target.value; save(); } }, ...[1, 2, 3, 4, 5, 6].map((o) => h("option", { value: o, selected: +p.outcome === o }, o === 6 ? "Levers" : "O" + o)))),
+        h("td", {}, inp("lead")), h("td", {}, inp("desc", true)),
+        h("td", {}, h("button", { class: "x", onclick: () => { if (confirm(`Remove ${p.name}?`)) { state.ppas.splice(k, 1); save(); draw(); } } }, "×"))));
+    });
+    body.append(t, h("button", { class: "small", onclick: () => { state.ppas.push({ code: nextCode(state), name: "Project ", acr: "", status: "New (proposed)", outcome: 2, lead: "", desc: "" }); save(); draw(); } }, "+ Add project"));
+  };
+  m.append(h("h2", {}, "Projects (PPAs) and acronyms"),
+    h("div", { class: "card" }, h("p", {}, "Keep every SIP project's name and acronym meaning exactly as the SIP writes it. Remove names that are not this school's projects. Add standing DepEd programs (SBFP, ARAL, CPC, GAD) and a few new projects for indicators no project covers – Akeanon or Filipino names with their meaning work well."),
+      h("p", { class: "muted" }, "Outcome: 1 Teachers • 2 Learners' wellbeing and access • 3 Governance • 4 Quality • 5 Graduates and ALS • Levers.")),
+    body, h("button", { onclick: () => go("narr") }, "Next: Narrative →"));
+  draw();
+}
+
+// ---------------------------------------------------------------- Narrative
+function pickPPA(role) {
+  const re = ROLE_WORDS[role];
+  const txt = (p) => `${p.name} ${p.acr} ${p.desc}`;
+  const hit = re && state.ppas.find((p) => re.test(txt(p)));
+  return hit ? hit.code : "";
+}
+function narrGroups() {
+  return groupsOf(struct()).filter((g) => g.items.some((i) => state.targets[i.id] && state.targets[i.id].src !== "NA"));
+}
+function starterFor(g) {
+  const key = STARTER[g.items[0].id] ? g.items[0].id : STARTER_ALIAS[g.items[0].id] || g.items.map((i) => i.id).find((id) => STARTER[id]);
+  const st = STARTER[key];
+  if (!st) return null;
+  const S = state.school.short || "the school";
+  const f = (s) => s.replace(/\{S\}/g, S);
+  const [role, stock, swot, key2, imm, strat] = st;
+  const main = pickPPA(role);
+  return {
+    stock: stock.map((x) => x.map(f)),
+    swot: { ppa: "Name of PPA: " + (main ? (state.ppas.find((p) => p.code === main) || {}).name : "(choose)"), S: f(swot[0]), W: f(swot[1]), O: f(swot[2]), T: f(swot[3]) },
+    key: f(key2), imm: imm.map(f), strat: strat.map(([d, i, r]) => [f(d), f(i), pickPPA(r) || main]),
+    lab: g.items.length > 1 ? "All rows of this indicator" : "", starter: true,
+  };
+}
+function fillStarters(force) {
+  let n = 0;
+  for (const g of narrGroups()) {
+    const id = g.items[0].id;
+    if (state.narr[id] && !force) continue;
+    const s = starterFor(g); if (s) { state.narr[id] = s; n++; }
+  }
+  save(); return n;
+}
+function viewNarr(m) {
+  if (!Object.keys(state.narr).length) fillStarters();
+  const opts = () => [h("option", { value: "" }, "(choose a project)"), ...state.ppas.map((p) => h("option", { value: p.code }, p.name))];
+  const list = h("div", {});
+  let cur = null;
+  for (const g of narrGroups()) {
+    const id = g.items[0].id;
+    if (g.outcome !== cur) { cur = g.outcome; list.append(h("h3", { class: "ochead" }, OUTCOMES[cur])); }
+    const n = state.narr[id];
+    const card = h("details", { class: "card narr" + (n && n.starter ? " starter" : "") },
+      h("summary", {}, `#${g.no} ${g.title}`, n ? (n.starter ? h("span", { class: "tag warn" }, "starter text – edit") : h("span", { class: "tag ok" }, "edited")) : h("span", { class: "tag" }, "empty")));
+    card.addEventListener("toggle", () => { if (card.open && !card.dataset.drawn) { card.dataset.drawn = 1; card.append(narrEditor(id, g, opts)); } });
+    list.append(card);
+  }
+  m.append(h("h2", {}, "Narrative: stock taking, SWOT, challenges and strategies"),
+    h("div", { class: "card" },
+      h("p", {}, "Each indicator starts with general starter text. Rewrite it with this school's facts from the SIP – numbers, names, real problems. A card turns green once you edit it."),
+      h("div", { class: "row" },
+        h("button", { class: "small", onclick: () => { const k = fillStarters(false); toast(`${k} empty indicators filled.`); go("narr"); } }, "Fill empty indicators with starter text"),
+        h("button", { class: "small ghost", onclick: () => { if (confirm("Replace ALL narrative with starter text? Your edits will be lost.")) { fillStarters(true); go("narr"); } } }, "Reset all to starter text"))),
+    list, h("button", { onclick: () => go("fin") }, "Next: Financial Plan →"));
+}
+function narrEditor(id, g, opts) {
+  const n = state.narr[id] || (state.narr[id] = { stock: [], swot: { ppa: "", S: "", W: "", O: "", T: "" }, key: "", imm: [], strat: [], lab: g.items.length > 1 ? "All rows of this indicator" : "" });
+  const touch = () => { n.starter = false; save(); };
+  const box = h("div", {});
+  const ta = (obj, key, label, rows = 2) => { const t = h("textarea", { rows, oninput: (e) => { obj[key] = e.target.value; touch(); } }); t.value = obj[key] || ""; return h("label", { class: "f wide" }, h("span", {}, label), t); };
+  const draw = () => {
+    box.innerHTML = "";
+    if (g.items.length > 1) box.append(h("label", { class: "f wide" }, h("span", {}, "Label (this text covers these rows: " + g.items.map((i) => i.level).join(", ") + ")"),
+      h("input", { value: n.lab || "", oninput: (e) => { n.lab = e.target.value; touch(); } })));
+    box.append(h("h4", {}, "Stock taking"));
+    n.stock.forEach((s, k) => box.append(h("div", { class: "row" },
+      h("select", { onchange: (e) => { s[0] = e.target.value; touch(); } }, ...["Stop", "Continue", "Modify"].map((a) => h("option", { selected: s[0] === a }, a))),
+      h("input", { value: s[1], placeholder: "Intervention / PAP", style: "flex:1", oninput: (e) => { s[1] = e.target.value; touch(); } }),
+      h("input", { value: s[2], placeholder: "Reason", style: "flex:2", oninput: (e) => { s[2] = e.target.value; touch(); } }),
+      h("button", { class: "x", onclick: () => { n.stock.splice(k, 1); touch(); draw(); } }, "×"))));
+    box.append(h("button", { class: "tiny", onclick: () => { n.stock.push(["Continue", "", ""]); touch(); draw(); } }, "+ stock-taking row"));
+    box.append(h("h4", {}, "SWOT"), h("div", { class: "grid2" }, ta(n.swot, "ppa", "Existing strategies / PPA", 1), h("span"),
+      ta(n.swot, "S", "Strengths (facts)"), ta(n.swot, "W", "Weaknesses (facts)"), ta(n.swot, "O", "Opportunities (IF …, THEN …)"), ta(n.swot, "T", "Threats (IF …, THEN …)")));
+    box.append(h("h4", {}, "Challenges and strategies"), ta(n, "key", "Key challenge – why the outcome is not yet reached", 1));
+    n.imm.forEach((im, k) => {
+      const st = n.strat[k] || (n.strat[k] = ["", "", ""]);
+      const sel = h("select", { onchange: (e) => { st[2] = e.target.value; touch(); } }, ...opts()); sel.value = st[2] || "";
+      box.append(h("div", { class: "strat" },
+        h("input", { value: im, placeholder: "Immediate challenge", oninput: (e) => { n.imm[k] = e.target.value; touch(); } }),
+        h("input", { value: st[0], placeholder: "Strategic direction", oninput: (e) => { st[0] = e.target.value; touch(); } }),
+        h("input", { value: st[1], placeholder: "Strategic intervention", oninput: (e) => { st[1] = e.target.value; touch(); } }),
+        sel, h("button", { class: "x", onclick: () => { n.imm.splice(k, 1); n.strat.splice(k, 1); touch(); draw(); } }, "×")));
+    });
+    box.append(h("button", { class: "tiny", onclick: () => { n.imm.push(""); n.strat.push(["", "", ""]); touch(); draw(); } }, "+ challenge and strategy"),
+      h("button", { class: "tiny ghost", onclick: () => { const s = starterFor(g); if (s) { state.narr[id] = s; save(); toast("Starter text restored."); go("narr"); } } }, "Restore starter text"));
+  };
+  draw();
+  return box;
+}
+
+// ---------------------------------------------------------------- Financial plan
+function viewFin(m) {
+  const prev = h("div", {});
+  const drawPrev = () => {
+    prev.innerHTML = "";
+    if (!state.fin.length) { prev.append(h("p", { class: "muted" }, "No financial plan uploaded yet.")); return; }
+    const tot = [0, 0, 0, 0];
+    const t = h("table", { class: "fin" }, h("tr", {}, ...["Project", "Indicator", "Output", "2025", "2026", "2027", "2028", "Fund"].map((x) => h("th", {}, x))));
+    for (const [, ind, code, , , origin, outs, src] of state.fin) {
+      const p = state.ppas.find((x) => x.code === code) || { name: code };
+      outs.forEach(([o, , , fi], k) => { fi.forEach((v, j) => (tot[j] += v || 0)); t.append(h("tr", { class: origin === "NEW" ? "new" : "" }, h("td", {}, k ? "" : p.name), h("td", {}, k ? "" : ind), h("td", {}, o), ...fi.map((v) => h("td", { class: "num" }, v === null ? "NDA" : Number(v).toLocaleString())), h("td", {}, k ? "" : src))); });
+    }
+    t.append(h("tr", { class: "tot" }, h("td", { colspan: 3 }, "TOTAL"), ...tot.map((v) => h("td", { class: "num" }, v.toLocaleString())), h("td")));
+    prev.append(t);
+    if (state.aip.length) prev.append(h("p", {}, `AIP ${state.aipYear}: ${state.aip.length} lines.`));
+  };
+  m.append(h("h2", {}, "Financial Plan"),
+    h("div", { class: "card" },
+      h("ol", {}, h("li", {}, "Download the template. It already lists this school's projects."),
+        h("li", {}, "Copy the SIP six-year Work and Financial Plan into it: 2025 = Year 3, 2026–2028 = Years 4–6. Blank = NDA. Add new projects as NEW rows."),
+        h("li", {}, "Optional: fill the AIP sheet if you have the AIP for the plan year."),
+        h("li", {}, "Upload the filled file here. You can upload again after corrections.")),
+      h("div", { class: "row" },
+        h("button", { onclick: async () => download(await makeFinTemplate(state), `${state.school.short || "School"} - Financial Plan template.xlsx`) }, "Download template"),
+        h("label", { class: "btn" }, "Upload filled template", h("input", { type: "file", accept: ".xlsx", hidden: true, onchange: async (e) => {
+          const f = e.target.files[0]; if (!f) return;
+          try { const r = await readFinWorkbook(f); state.finRows = r.rows; state.fin = finFromRows(state, r.rows); state.aip = r.aip; state.aipYear = r.aipYear; save(); toast(`${r.rows.length} rows imported.`); drawPrev(); }
+          catch (err) { toast(err.message, true); }
+        } }))),
+      field(state.notes, "fin", "Notes on the financial plan (odd figures copied as printed, etc.)", { area: true, wide: true })),
+    prev, h("button", { onclick: () => go("gen") }, "Next: Generate →"));
+  drawPrev();
+}
+
+// ---------------------------------------------------------------- assemble D for the builders
+function buildText() {
+  const S = state.school.short || "the school";
+  const lv = state.levels;
+  const hasAip = state.aip.length > 0;
+  return {
+    data_note: `DATA NOTE: Sources are the ${S} SIP ${state.school.sip_period}${hasAip ? " and the AIP " + state.aipYear : ""}. Baselines (2025) and 2026–2028 targets of SIP indicators are copied from the SIP without change; NDA (No Data Available) is written where the SIP has none. The Financial Plan copies the SIP six-year plan (2025 = Year 3; 2026–2028 = Years 4–6). ${hasAip ? "" : "No AIP was supplied, so no AIP section is included. "}New DEDP indicators and new projects carry targets set by the School Planning Team.${state.notes.data ? " " + state.notes.data : ""}`,
+    legend: `Legend: Baseline (2025) and Original targets are taken from the ${S} SIP ${state.school.sip_period} and are retained unchanged (Division-approved). NDA = no data available in the SIP. Shaded Revised cells = targets set by the School Planning Team for new DEDP indicators that have no SIP target. NA = not applicable.`,
+    levels_note: { K6: "This file keeps Kindergarten–Grade 6 indicators; Junior/Senior High School, JDVP, PISA, ALS and Outcome #5 rows are marked NA or removed.", K10: "This file follows the Division template for a K–10 integrated school; rows that do not apply are marked NA.", K12: "This file follows the full Division template for a K–12 integrated school; rows that do not apply are marked NA.", SEC: "This file follows the Division template for a secondary school; elementary rows are marked NA." }[lv],
+    als_note: lv === "K6" ? `${S} has no Senior High School. Out-of-school children and youth are referred to the District ALS program; other Outcome #5 indicators apply to Senior High School only.` : "",
+    tags: { SIP: "SIP 2023–2028 – targets retained", AIP: "AIP amounts", NEW: "New PPA – 2025: NDA" },
+    fin_note: `Rows tagged [SIP] copy the physical and financial targets of the SIP six-year plan without change (2025 = Year 3; 2026–2028 = Years 4–6). NDA = blank in the SIP. Every total here is a formula of the yearly amounts. Rows tagged [New PPA] show NDA for 2025 and targets set by the School Planning Team.${state.notes.fin ? " " + state.notes.fin : ""}`,
+    aip_label: `AIP ${state.aipYear || ""}`.trim(), aip_title: `ANNUAL IMPLEMENTATION PLAN ${state.aipYear || ""}`.trim(),
+    aip_note: "Each AIP line names the SIP project it carries out.",
+    toc_fin: ["Financial Plan", "Physical and financial targets FY 2025–2028 per project" + (hasAip ? ", and the AIP" : "")],
+    photo_caption: state.photo_caption || `${S}`,
+    acr_note: "Projects from the SIP keep the names and acronym meanings written there; new projects show the meaning of their names.",
+  };
+}
+function toD() {
+  const S = state.school, short = S.short || S.name;
+  const items = struct().map((i) => ({ ...i, stock: [], swot: null, chal: null, strat: [] }));
+  for (const it of items) {
+    const g = state.targets[it.id] || { src: "NA", t: ["", "", ""] };
+    if (g.src === "SIP") {
+      const t = g.t.map((x) => _p(x));
+      const t28 = g.t[2];
+      it.dash = { base: _p(g.base || "NDA"), rev: t, orig: t.map((x) => [...x]), why: ["", "", ""], rem: `From ${short} SIP ${S.sip_period}${g.note ? ", " + g.note : ""}`, bc2: _p(g.bc2 || t28), bc3: _p(g.bc3 || t28), src: "SIP" };
+    } else if (g.src === "NEW") {
+      it.dash = { base: _p(g.base || "NDA"), rev: g.t.map((x) => _p(x)), orig: [["", "NDA"], ["", "NDA"], ["", "NDA"]], why: ["New indicator", "New indicator", "New indicator"],
+        rem: g.note || `New DEDP indicator; targets set by the ${short} Planning Team.`, bc2: _p(g.bc2), bc3: _p(g.bc3), src: "NEW" };
+    } else {
+      const na = ["", "NA"];
+      it.dash = { base: na, rev: [na, na, na], orig: [na, na, na], why: ["", "", ""], rem: g.note || "Not applicable to the school", bc2: na, bc3: na, src: "NA" };
+    }
+  }
+  for (const g of groupsOf(items)) {
+    const n = state.narr[g.items[0].id];
+    if (!n) continue;
+    const it = g.items.find((i) => i.dash.src !== "NA"); if (!it) continue;
+    it.stock = n.stock.filter((s) => s[1] || s[2]);
+    if (g.items.length > 1) it.nlevel = n.lab || "All rows";
+    const imm = n.imm.filter((x) => x && x.trim());
+    if (n.swot && (n.swot.S || n.swot.W) && n.key && imm.length) {
+      it.swot = { ...n.swot };
+      it.chal = { key: n.key, imm };
+      it.strat = n.imm.map((x, k) => [x, n.strat[k] || ["", "", ""]]).filter(([x]) => x && x.trim()).map(([, s]) => s);
+    }
+  }
+  const ppas = state.ppas.map((p) => ({ code: p.code, name: p.name, acr: p.acr || "", status: p.status || SIP_, outcome: +p.outcome || 2, lead: p.lead || "", desc: p.desc || "" }));
+  const fin = state.fin.map((e) => { const x = JSON.parse(JSON.stringify(e)); if (![1, 2, 3, 4, 5].includes(x[0])) x[0] = 3; return x; });
+  const aip_total = { mooe: 0, sef: 0, oth: 0, tot: 0 };
+  const aip = state.aip.map((a) => { const t = a.mooe + a.sef + a.oth; aip_total.mooe += a.mooe; aip_total.sef += a.sef; aip_total.oth += a.oth; aip_total.tot += t; return { ...a, tot: t }; });
+  const school = { ...S, plan_period: "2026–2028 (Phase 2, Basecamp 1)", baseline_sy: "SY 2025–2026" };
+  return { school, theme: state.theme, enrol: [], trend: state.trend.filter((r) => r[0]), personnel: state.personnel.filter((r) => r[0]),
+    facts: state.facts.filter((r) => r[0]), team: state.team.filter((r) => r[0]), ppas, org: state.org, ind: items, fin, aip, aip_total, text: buildText(), outcomes: OUTCOMES };
+}
+
+// ---------------------------------------------------------------- checks + generate
+function checks() {
+  const S = state.school, msgs = [];
+  for (const [k, l] of [["name", "School name"], ["short", "Short name"], ["id", "School ID"], ["address", "Address"], ["head", "School Head"], ["psds", "PSDS"], ["sds", "SDS"]])
+    if (!String(S[k] || "").trim()) msgs.push(["bad", `${l} is empty (School tab).`]);
+  if (!state.images.seal) msgs.push(["warn", "No school seal chosen – the Division seal will be used in its place (School tab)."]);
+  if (!state.images.cover) msgs.push(["warn", "No cover photo chosen (School tab)."]);
+  if (!state.team.length) msgs.push(["warn", "The School Planning Team list is empty (School tab)."]);
+  const miss = struct().filter((i) => { const g = state.targets[i.id]; return g && g.src !== "NA" && g.t.some((x) => !String(x || "").trim()); });
+  if (miss.length) msgs.push(["bad", `${miss.length} indicator(s) have missing 2026–2028 targets (Targets tab, tick "Show only rows with missing targets").`]);
+  const starters = narrGroups().filter((g) => state.narr[g.items[0].id] && state.narr[g.items[0].id].starter).length;
+  if (starters) msgs.push(["warn", `${starters} indicator(s) still carry unedited starter text (Narrative tab). They will print as they are.`]);
+  const noPPA = Object.values(state.narr).reduce((n, x) => n + x.strat.filter((s, k) => x.imm[k] && !s[2]).length, 0);
+  if (noPPA) msgs.push(["warn", `${noPPA} strategy row(s) have no project chosen (Narrative tab).`]);
+  if (!state.fin.length) msgs.push(["warn", "No financial plan uploaded (Financial Plan tab)."]);
+  if (!state.org.S.length) msgs.push(["warn", "The organizational SWOT is empty (School tab)."]);
+  return msgs;
+}
+async function collectImages() {
+  const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const fromUrl = (u) => b64(u.split(",")[1]);
+  const asJpeg = async (u) => { if (u.startsWith("data:image/jpeg")) return fromUrl(u); const im = await loadImg(u); const cv = document.createElement("canvas"); cv.width = im.width; cv.height = im.height; const c = cv.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, cv.width, cv.height); c.drawImage(im, 0, 0); return fromUrl(cv.toDataURL("image/jpeg", 0.9)); };
+  const IMG = { deped: b64(SHARED_ASSETS.deped), region: b64(SHARED_ASSETS.region), division: b64(SHARED_ASSETS.division) };
+  IMG.seal = state.images.seal ? fromUrl(state.images.seal) : await (async () => { const im = await loadImg("data:image/jpeg;base64," + SHARED_ASSETS.division); const cv = document.createElement("canvas"); cv.width = cv.height = 360; cv.getContext("2d").drawImage(im, 0, 0); return fromUrl(cv.toDataURL("image/png")); })();
+  const blank = (w, hh, col) => { const cv = document.createElement("canvas"); cv.width = w; cv.height = hh; const c = cv.getContext("2d"); c.fillStyle = "#" + col; c.fillRect(0, 0, w, hh); c.fillStyle = "#fff"; c.font = `${Math.round(hh / 8)}px serif`; c.textAlign = "center"; c.fillText(state.school.name || "", w / 2, hh / 2); return cv.toDataURL("image/jpeg", 0.9); };
+  IMG.cover = await asJpeg(state.images.cover || blank(1200, 510, state.theme.cover));
+  IMG.photo = await asJpeg(state.images.photo || state.images.cover || blank(900, 625, state.theme.main));
+  // band in the theme colors
+  const cv = document.createElement("canvas"); cv.width = 2020; cv.height = 60; const c = cv.getContext("2d");
+  const gr = c.createLinearGradient(0, 0, 2020, 0); gr.addColorStop(0, "#" + state.theme.cover); gr.addColorStop(1, "#" + state.theme.main); c.fillStyle = gr; c.fillRect(0, 0, 2020, 60);
+  c.fillStyle = "#" + state.theme.accent; c.beginPath(); c.moveTo(1170, 60); c.lineTo(1250, 0); c.lineTo(1410, 0); c.lineTo(1330, 60); c.fill();
+  c.fillStyle = "#" + state.theme.gold; c.beginPath(); c.moveTo(1370, 60); c.lineTo(1450, 0); c.lineTo(1515, 0); c.lineTo(1435, 60); c.fill();
+  IMG.band = fromUrl(cv.toDataURL("image/png"));
+  return IMG;
+}
+function download(blob, name) {
+  const a = h("a", { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+const fileNames = () => { const s = (state.school.short || "School").replace(/[^\p{L}\p{N} ._-]/gu, ""); return [`${s} - DEDP SIP 2026-2028.docx`, `${s} - DEDP SIP 2026-2028.xlsx`, `${s} - SWOT Matrix 2026-2028.xlsx`]; };
+async function generate(which) {
+  const st = $("#gen-status"); st.textContent = "Building… please wait.";
+  try {
+    const D = toD(); const IMG = await collectImages(); const [n1, n2, n3] = fileNames();
+    const out = {};
+    if (which === "all" || which === "docx") out[n1] = await buildDocx(D, IMG);
+    if (which === "all" || which === "xlsx") out[n2] = await buildSipXlsx(D, IMG);
+    if (which === "all" || which === "swot") out[n3] = await buildSwotXlsx(D, IMG);
+    if (which === "all") {
+      const z = new JSZip(); for (const [n, b] of Object.entries(out)) z.file(n, b);
+      download(await z.generateAsync({ type: "blob" }), `${(state.school.short || "School").replace(/[^\p{L}\p{N} ._-]/gu, "")} - DEDP SIP files.zip`);
+    } else for (const [n, b] of Object.entries(out)) download(b, n);
+    window.__lastOutputs = out;
+    st.textContent = "Done. Check your Downloads folder.";
+  } catch (e) { console.error(e); st.textContent = "Something went wrong: " + e.message; }
+}
+function viewGen(m) {
+  const msgs = checks();
+  ensureTargets();
+  const cnt = { SIP: 0, NEW: 0, NA: 0 }; struct().forEach((i) => cnt[state.targets[i.id].src]++);
+  m.append(h("h2", {}, "Generate the three files"),
+    h("div", { class: "card" }, h("p", {}, `${struct().length} indicators: ${cnt.SIP} from the SIP, ${cnt.NEW} new, ${cnt.NA} not applicable. ${state.ppas.length} projects. ${state.fin.length} financial-plan blocks.`),
+      msgs.length ? h("ul", { class: "checks" }, ...msgs.map(([k, t]) => h("li", { class: k }, t))) : h("p", { class: "ok" }, "All checks passed.")),
+    h("div", { class: "card" },
+      h("div", { class: "row" },
+        h("button", { onclick: () => generate("all") }, "Download all three (zip)"),
+        h("button", { class: "ghost", onclick: () => generate("docx") }, "Word SIP"),
+        h("button", { class: "ghost", onclick: () => generate("xlsx") }, "Excel SIP workbook"),
+        h("button", { class: "ghost", onclick: () => generate("swot") }, "SWOT Matrix")),
+      h("p", { id: "gen-status", class: "muted" }),
+      h("p", { class: "muted" }, "Open the Excel files in Microsoft Excel: totals are formulas and compute on opening. Review the Word file page by page before printing.")));
+}
+
+// ---------------------------------------------------------------- static pages
+function viewHelp(m) {
+  m.innerHTML = `<h2>Help</h2><div class="card">
+  <h3>What this app does</h3><p>It turns a school's SIP 2023–2028 into the three DEDP-aligned files for the REDP midterm review: the Word SIP, the Excel SIP workbook and the SWOT Matrix. It runs entirely in your browser – no internet is needed after the page loads, and no data is sent anywhere.</p>
+  <h3>Steps</h3><ol>
+  <li><b>Start</b> – upload the SIP Word file (.docx). The app copies the KPI targets it can read, lists project names and collects the pictures. A PDF or .doc must first be saved as .docx in Word.</li>
+  <li><b>School</b> – check the details, choose the seal (click its center, size the circle), cover photo, contents-page photo and colors; fill in profile facts, enrolment, personnel, the planning team and the whole-school SWOT.</li>
+  <li><b>Targets</b> – check every row. SIP = copied from the SIP (baseline = SIP 2025 column; 2026–2028 unchanged). NEW = not measured in the SIP; the planning team sets targets. NA = not applicable. Targets the app could not read (for example tables saved as pictures) must be typed from the SIP.</li>
+  <li><b>Projects</b> – keep the SIP's project names and acronym meanings; remove anything that is not this school's; add DepEd programs and new projects for gaps.</li>
+  <li><b>Narrative</b> – starter text fills every indicator. Rewrite it with this school's facts. Every challenge needs a strategy and a project.</li>
+  <li><b>Financial Plan</b> – download the Excel template, copy the SIP's six-year plan into it (2025 = Year 3), add the AIP if you have it, and upload it back.</li>
+  <li><b>Generate</b> – fix what the checks list, then download the files.</li></ol>
+  <h3>Rules followed</h3><ul><li>2025 comes from the previous SIP; NDA (No Data Available) where there is none.</li><li>2026 onward must have targets; targets from the SIP are never changed – they are Division-approved.</li><li>Projects keep their acronyms and meanings.</li></ul>
+  <h3>Your work</h3><p>The draft saves itself in this browser. Use <i>Download draft file</i> on the Start tab to keep a backup or continue on another computer. Clearing the browser's data deletes the saved draft.</p></div>`;
+}
+function viewAbout(m) {
+  m.innerHTML = `<h2>About</h2><div class="card"><h3>DEDP SIP Builder</h3><p>Version ${APP.version}. A tool for schools of the Schools Division of Aklan to prepare their DEDP-aligned School Improvement Plan 2026–2028 for the REDP midterm review.</p>
+  <h3>Credits</h3><p><b>Designed and developed by:</b> Mr. Antoniño F. Tolentino, Head Teacher I, Camanci Sur Elementary School, District of Numancia.</p>
+  <p>Built with docx, ExcelJS and JSZip (open-source libraries). Format follows the Division's QBEDP, REDP and DEDP alignment workshop templates.</p></div>`;
+}
+function viewSupport(m) {
+  m.innerHTML = `<h2>Support</h2><div class="card"><p>For questions or problems, contact the developer through your District ICT Coordinator.</p>
+  ${APP.gcash.number ? `<div class="gcash"><div class="heart">♥</div><p>If this app helped you, you may support the creation of more apps like it.</p><p><b>GCash: ${esc(APP.gcash.number)}</b></p>${APP.gcash.qr ? `<img src="${APP.gcash.qr}" style="width:200px">` : ""}<p class="big">Thank you!</p></div>` : ""}</div>`;
+}
+
+// ============================================================== boot
+async function boot() {
+  const nav = $("nav");
+  TABS.forEach(([k, l]) => nav.append(h("button", { "data-tab": k, onclick: () => go(k) }, l)));
+  try {
+    INDEX = JSON.parse((await DB.get("index")) || "{}");
+    const old = await DB.get("draft");                       // drafts from version 1.0
+    if (old && !Object.keys(INDEX).length) { INDEX.s1 = "School"; await DB.set("school:s1", old); }
+    CUR = (await DB.get("current")) || Object.keys(INDEX)[0] || "s1";
+    if (!INDEX[CUR]) INDEX[CUR] = "New school";
+    const d = await DB.get("school:" + CUR);
+    state = d ? Object.assign(blankState(), JSON.parse(d)) : blankState();
+  } catch (e) { state = blankState(); }
+  ensureTargets();
+  go(state.school.name ? "school" : "start");
+}
+window.addEventListener("DOMContentLoaded", boot);
