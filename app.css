@@ -60,3 +60,4 @@ details.narr.starter { border-left: 4px solid #f0ad4e; } details.narr:not(.start
 .row > select { width: auto; flex: 0 0 120px; }
 .narr .row { flex-wrap: nowrap; }
 tr.cur td { background: #eef6ff; }
+.modal-in.login { width: 360px; display: flex; flex-direction: column; gap: 10px; }

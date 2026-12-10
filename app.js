@@ -83,6 +83,7 @@ function save() {
     await DB.set("school:" + CUR, JSON.stringify(state)).catch(() => {});
     await DB.set("index", JSON.stringify(INDEX)); await DB.set("current", CUR);
     $("#saved").textContent = `${INDEX[CUR]} – saved ${new Date().toLocaleTimeString()}`;
+    cloudSaveSoon();
   }, 500);
 }
 async function openSchool(key) {
@@ -162,7 +163,7 @@ const TABS = [["start", "1 Start"], ["school", "2 School"], ["targets", "3 Targe
 function go(tab) {
   $$("nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   const main = $("#main"); main.innerHTML = "";
-  ({ start: viewStart, school: viewSchool, targets: viewTargets, projects: viewProjects, narr: viewNarr, fin: viewFin, gen: viewGen, help: viewHelp, about: viewAbout, support: viewSupport })[tab](main);
+  ({ accounts: viewAccounts, start: viewStart, school: viewSchool, targets: viewTargets, projects: viewProjects, narr: viewNarr, fin: viewFin, gen: viewGen, help: viewHelp, about: viewAbout, support: viewSupport })[tab](main);
   window.scrollTo(0, 0);
 }
 
@@ -173,6 +174,7 @@ function viewStart(m) {
     h("div", { class: "card" },
       h("label", { class: "big" }, "SIP Word file (.docx) ", h("input", { type: "file", accept: ".docx", onchange: (e) => e.target.files[0] && onSipFile(e.target.files[0]) })),
       h("div", { id: "start-status" })),
+    cloudCard(),
     h("div", { class: "card" },
       h("h3", {}, "Schools on this computer"),
       h("p", { class: "muted" }, "An administrator or district coordinator can prepare the files for several schools here – each school is kept separately. Now working on: ", h("b", {}, INDEX[CUR] || "New school")),
@@ -701,6 +703,8 @@ async function boot() {
     state = d ? Object.assign(blankState(), JSON.parse(d)) : blankState();
   } catch (e) { state = blankState(); }
   ensureTargets();
-  go(state.school.name ? "school" : "start");
+  await cloudBoot();
+  if (cloudOn() && CLOUD.user.role === "admin") nav.append(h("button", { "data-tab": "accounts", onclick: () => go("accounts") }, "Accounts"));
+  go(state.school.name && !(cloudOn() && CLOUD.user.role === "admin") ? "school" : "start");
 }
 window.addEventListener("DOMContentLoaded", boot);
