@@ -1,5 +1,5 @@
 // Accounts and cloud drafts (Google Apps Script backend). Leave CLOUD_URL empty to run without accounts.
-const CLOUD_URL = "";   // paste the Apps Script Web app URL (ends with /exec)
+const CLOUD_URL = "https://script.google.com/macros/s/AKfycbyItTEIiqa2rSacHyckdfFow5eM5GoI-zy5zvFQ9Y8bpuMB_5wDs_InzkgzT_YvqjJ-/exec";   // paste the Apps Script Web app URL (ends with /exec)
 
 const CLOUD = { user: null, token: null, timer: null, status: "" };
 
