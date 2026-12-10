@@ -1,0 +1,378 @@
+// Three-step flow: Upload → Read and analyze → Create. Editing is optional (the other tabs).
+
+const OUTCOME_OF_ROLE = { TRAIN: 1, RPMS: 1, RESEARCH: 1, ICT: 1, LR: 1, STAFF: 1, READ: 4, MATH: 4, ARAL: 4, ALS: 5, SHS: 5, SBM: 3, MOOE: 3, PARTNER: 3, CSS: 3, SGC: 3 };
+let UPLOADS = [];
+let REPORT = null;
+
+function normName(n) { return String(n || "").replace(/[’'.,]/g, "").replace(/\(.*$/, "").replace(/\s+/g, " ").replace(/^project\s+/i, "").replace(/\s*\(?stage \d\)?$/i, "").trim().toUpperCase(); }
+function niceName(n) {
+  n = String(n || "").replace(/\s+/g, " ").trim();
+  return /[a-z]/.test(n) ? n : n.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/\b(Nis|Sbfp|Sgc|Als|Wins|Drrm|Sped|Gad|Lac|Css|Smea|Rpms|Gsp|Ppa)\b/g, (m) => m.toUpperCase()).replace(/\bSa\b/g, "sa");
+}
+function addPPA(name, acr) {
+  let m = String(name).match(/^(.*?)\s*\(([^)]{6,})\)?\s*$/);
+  if (m && !acr) { name = m[1]; acr = m[2]; }
+  name = niceName(name); if (/^programs?\s*\/?\s*projects?$/i.test(name) || name.length < 3) return null;
+  const key = normName(name);
+  let p = state.ppas.find((x) => normName(x.name) === key);
+  if (p) { if (!p.acr && acr) p.acr = acr.replace(/\s+/g, " ").trim(); return p; }
+  p = { code: nextCode(state), name, acr: (acr || "").replace(/\s+/g, " ").trim(), status: SIP_, outcome: 2, lead: "", desc: "" };
+  state.ppas.push(p); return p;
+}
+function guessOutcome(p) {
+  const t = `${p.name} ${p.acr} ${p.desc}`;
+  for (const [role, re] of Object.entries(ROLE_WORDS)) if (re.test(t)) return OUTCOME_OF_ROLE[role] || 2;
+  return 2;
+}
+const YEAR = /\b(20(?:2[3-9]))\b/;
+
+// ---------------------------------------------------------------- tables → financial-plan rows
+// A grid is an array of rows (arrays of cell text). Finds the header, the project/output columns,
+// and the year columns (the first set of years = physical targets, the second = amounts).
+function finRowsFromGrid(grid, level) {
+  const out = [];
+  let hdrEnd = -1, cols = {};
+  for (let r = 0; r < Math.min(grid.length, 8); r++) {
+    const row = grid[r].map((c) => String(c ?? ""));
+    if (row.some((c) => /project|ppa|program|activit/i.test(c))) {
+      const span = grid.slice(r, r + 3).map((x) => x.map((c) => String(c ?? "")));
+      const years = {}; // year -> [col, col]
+      span.forEach((rr) => rr.forEach((c, j) => {
+        let m = c.match(YEAR); if (!m) { const y = c.match(/year\s*([1-6])/i); if (y) m = [0, String(2022 + +y[1])]; }
+        if (m) { years[m[1]] = years[m[1]] || []; if (!years[m[1]].includes(j)) years[m[1]].push(j); }
+      }));
+      if (!years["2026"] && !years["2025"]) continue;
+      cols.proj = row.findIndex((c) => /project|ppa|program/i.test(c));
+      cols.act = row.findIndex((c, j) => j !== cols.proj && /activit/i.test(c));
+      cols.out = row.findIndex((c) => /output/i.test(c));
+      cols.pi = row.findIndex((c) => /indicator/i.test(c) && !/qbedp|outcome/i.test(c));
+      cols.fund = row.findIndex((c) => /source|fund/i.test(c));
+      cols.y = ["2025", "2026", "2027", "2028"].map((y) => years[y] || []);
+      hdrEnd = r + 1;   // skip the remaining header rows (years, "physical", "financial")
+      while (hdrEnd < Math.min(grid.length, r + 4) && grid[hdrEnd].some((c) => /^(20\d\d|year|physical|financial|fy)/i.test(String(c ?? "").trim())) && !grid[hdrEnd].some((c) => /\d{4,}[.,]?\d*/.test(String(c ?? "").replace(/20\d\d/g, "")))) hdrEnd++;
+      break;
+    }
+  }
+  if (hdrEnd < 0) return out;
+  let lastProj = "";
+  for (let r = hdrEnd; r < grid.length; r++) {
+    const row = grid[r].map((c) => (c === null || c === undefined ? "" : String(c).trim()));
+    if (!row.some(Boolean) || /^(sub)?total|grand total/i.test(row.join(" ").trim())) continue;
+    const proj = (cols.proj >= 0 && row[cols.proj]) || lastProj; if (proj) lastProj = proj;
+    const output = (cols.out >= 0 && row[cols.out]) || (cols.act >= 0 && row[cols.act]) || "";
+    const ph = cols.y.map((c) => (c.length > 1 ? row[c[0]] : "") || null);
+    const fi = cols.y.map((c) => { const v = row[c[c.length - 1]]; const n = Number(String(v || "").replace(/[₱,\s]/g, "")); return v && !isNaN(n) && /\d/.test(v) ? n : null; });
+    if (!output && fi.every((x) => x === null)) continue;
+    out.push([level || "All", proj.split(/\n| - /)[0].slice(0, 80), "", output, (cols.pi >= 0 && row[cols.pi]) || "", ...ph, ...fi, (cols.fund >= 0 && row[cols.fund]) || "MOOE", "SIP"]);
+  }
+  return out;
+}
+
+// AIP workbook: header with project/activity and money columns
+function aipFromGrid(grid) {
+  const out = [];
+  for (let r = 0; r < Math.min(grid.length, 15); r++) {
+    const row = grid[r].map((c) => String(c ?? ""));
+    const proj = row.findIndex((c) => /program|project|ppa/i.test(c));
+    const money = row.findIndex((c) => /mooe|amount|cost|budget|total/i.test(c));
+    if (proj < 0 || money < 0) continue;
+    const act = row.findIndex((c, j) => j !== proj && /activit/i.test(c));
+    const outp = row.findIndex((c) => /output|objective/i.test(c));
+    const phys = row.findIndex((c) => /physical|target/i.test(c));
+    const mooe = row.findIndex((c) => /mooe/i.test(c));
+    const sef = row.findIndex((c) => /sef/i.test(c));
+    const oth = row.findIndex((c) => /other|donat|lgu/i.test(c));
+    const tot = row.findIndex((c) => /total|amount|cost|budget/i.test(c));
+    const n = (v) => Number(String(v ?? "").replace(/[₱,\s]/g, "")) || 0;
+    let lastProj = "";
+    for (let k = r + 1; k < grid.length; k++) {
+      const x = grid[k].map((c) => (c === null || c === undefined ? "" : String(c).trim()));
+      if (!x.some(Boolean) || /total/i.test(x.slice(0, 3).join(" "))) continue;
+      const p = x[proj] || lastProj; if (x[proj]) lastProj = x[proj];
+      const m = mooe >= 0 ? n(x[mooe]) : 0, s = sef >= 0 ? n(x[sef]) : 0, o = oth >= 0 ? n(x[oth]) : 0;
+      const t = m + s + o || (tot >= 0 ? n(x[tot]) : 0);
+      if (!t && !(act >= 0 && x[act])) continue;
+      out.push({ proj: p, output: outp >= 0 ? x[outp] : "", act: act >= 0 ? x[act] : "", phys: phys >= 0 ? x[phys] : "", mooe: m || (s || o ? 0 : t), sef: s, oth: o, link: p });
+    }
+    break;
+  }
+  return out;
+}
+
+async function gridsFromXlsx(file) {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await file.arrayBuffer());
+  return wb.worksheets.map((ws) => {
+    const g = [];
+    for (let r = 1; r <= Math.min(ws.rowCount, 1500); r++) { const row = []; for (let c = 1; c <= Math.min(ws.columnCount, 40); c++) row.push(cellVal(ws.getCell(r, c))); g.push(row); }
+    return { name: ws.name, grid: g, title: g.slice(0, 6).flat().filter(Boolean).join(" ") };
+  });
+}
+
+// ---------------------------------------------------------------- planning team and SWOT from SIP tables
+function teamFromTables(tables) {
+  const best = [];
+  for (const rows of tables) {
+    const team = [];
+    for (const cells of rows) {
+      const name = cells.find((c) => /^(HON\.\s*|DR\.\s*)?[A-ZÑ][A-ZÑ.'\- ]{5,}[A-ZÑ.]$/.test(c) && c.split(" ").length >= 2 && !/SCHOOL|DEPARTMENT|REPUBLIC|DIVISION|PLANNING|TEAM|NAME|POSITION|OBJECTIVE|PROGRAM|PROJECT|STRATEG|ACTIVIT|TOTAL|OUTCOME|PILLAR|TARGET/.test(c));
+      if (!name) continue;
+      const role = cells.find((c) => /chair|member|secretar|treasur|coordinator|facilitator/i.test(c) && c !== name) || "Member";
+      const pos = cells.find((c) => c !== name && c !== role && c.length < 70 && /[a-z]/.test(c)) || "";
+      team.push([name, pos, role.length < 40 ? role : "Member"]);
+    }
+    if (team.length > best.length && rows.flat().join(" ").match(/chair/i)) best.splice(0, best.length, ...team);
+  }
+  return best.slice(0, 45);
+}
+function swotFromTables(tables) {
+  const res = { S: [], W: [], O: [], T: [] };
+  const KEYS = [["S", /^strengths?$/i], ["W", /^weakness(es)?$/i], ["O", /^opportunit(y|ies)$/i], ["T", /^threats?$/i]];
+  for (const rows of tables) {
+    rows.forEach((cells, i) => {
+      const cols = KEYS.map(([k, re]) => [k, cells.findIndex((c) => re.test(c.trim()))]).filter((x) => x[1] >= 0);
+      if (cols.length < 2) return;
+      for (const below of rows.slice(i + 1, i + 3))
+        for (const [k, j] of cols) {
+          const t = (below[j] || "").trim();
+          if (t && t.length > 15 && res[k].length < 6 && !res[k].includes(t)) res[k].push(t.length > 300 ? t.slice(0, 297) + "…" : t);
+        }
+    });
+  }
+  return res;
+}
+
+// ---------------------------------------------------------------- pictures
+async function imgInfo(im) { try { const i = await loadImg(im.src); return { ...im, w: i.width, h: i.height, el: i }; } catch (e) { return null; } }
+function imgStats(el, box) {
+  // box = [sx, sy, sw, sh] in source pixels; returns white fraction, colorfulness, corner whiteness for a seal test
+  const [sx, sy, sw, sh] = box || [0, 0, el.width, el.height];
+  const N = 48, cv = document.createElement("canvas"); cv.width = N; cv.height = N;
+  const c = cv.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, N, N); c.drawImage(el, sx, sy, sw, sh, 0, 0, N, N);
+  const d = c.getImageData(0, 0, N, N).data;
+  let white = 0, sat = 0, corner = 0, cornerN = 0, center = 0, centerN = 0; const hues = new Array(12).fill(0);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = (y * N + x) * 4, r = d[i], g = d[i + 1], b = d[i + 2];
+    const wv = r > 225 && g > 225 && b > 225; const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    if (wv) white++; sat += mx ? (mx - mn) / mx : 0;
+    if (mx - mn > 40) { const [hh] = rgb2hsl(r, g, b); hues[Math.floor(hh * 12) % 12]++; }
+    const dx = x - N / 2 + 0.5, dy = y - N / 2 + 0.5, rr = Math.sqrt(dx * dx + dy * dy) / (N / 2);
+    if (rr > 1.08) { cornerN++; if (wv) corner++; } else if (rr < 0.85) { centerN++; if (!wv) center++; }
+  }
+  const hs = hues.reduce((a, b) => a + b, 0);
+  return { dom: hs ? Math.max(...hues) / hs : 1, colored: hs / (N * N), white: white / (N * N), sat: sat / (N * N), corner: cornerN ? corner / cornerN : 0, center: centerN ? center / centerN : 0 };
+}
+async function pickPictures(images) {
+  const info = (await Promise.all(images.slice(0, 200).map(imgInfo))).filter(Boolean);
+  // seal candidates: square pictures, and the square ends of wide header/footer banners
+  const cands = [];
+  for (const i of info) {
+    const ar = i.w / i.h;
+    if (i.w >= 100 && Math.abs(ar - 1) < 0.15) cands.push({ el: i.el, box: [0, 0, i.w, i.h], bonus: (i.inHeader ? 0.3 : 0) + (i.order < 15 ? 0.2 : 0) });
+    else if (i.inHeader && ar > 2.2) {
+      const s = i.h;
+      for (const x of [0, i.w - s, s * 0.9, i.w - s * 1.9]) if (x >= 0 && x + s <= i.w) cands.push({ el: i.el, box: [x, 0, s, s], bonus: 0.25 });
+    }
+  }
+  let best = null;
+  for (const c of cands) {
+    const st = imgStats(c.el, c.box);
+    // a seal: white/transparent corners, filled colorful middle
+    const score = st.corner * 1.5 + st.center + st.sat * 0.8 + c.bonus;
+    if (st.corner > 0.8 && st.center > 0.7 && (!best || score > best.score)) best = { ...c, score };
+  }
+  const seal = best ? cropTo(best.el, best.box[0] + best.box[2] / 2, best.box[1] + best.box[3] / 2, best.box[2] * 0.98, 1, "seal") : null;
+  // photos: large landscape pictures that are not scanned pages or tables (not mostly white)
+  const firstBody = Math.min(...info.filter((i) => !i.inHeader).map((i) => i.order));   // the old SIP cover art is usually the first picture
+  const photos = info.filter((i) => !i.inHeader && i.order !== firstBody && i.w >= 450 && i.w / i.h > 1.15 && i.w / i.h < 2.6)
+    .map((i) => ({ ...i, st: imgStats(i.el) })).filter((i) => i.st.white < 0.35 && i.st.sat > 0.12 && !(i.st.dom > 0.6 && i.st.colored > 0.5))
+    .map((i) => ({ ...i, score: i.w * i.h * (1 - i.st.white) * (i.order < 2 ? 0.3 : 1) })).sort((a, b) => b.score - a.score);
+  const cov = photos[0], ph = photos[1] || photos[0];
+  return {
+    seal, sealGuess: !!best && best.box[2] !== best.el.width,
+    cover: cov ? cropTo(cov.el, cov.w / 2, cov.h / 2, Math.min(cov.w, cov.h * 2.35), 2.35, "cover") : null,
+    photo: ph ? cropTo(ph.el, ph.w / 2, ph.h / 2, Math.min(ph.w, ph.h * 1.44), 1.44, "photo") : null,
+  };
+}
+
+// ---------------------------------------------------------------- default targets for indicators the SIP never measured
+function defaultTarget(i) {
+  const t = i.title;
+  if (/ratio|having an ideal/i.test(t)) return ["1|100%", "1|100%", "1|100%", "1|100%", "1|100%"];
+  if (/^Number of/i.test(t)) return ["1", "1", "2", "2", "3"];
+  if (/disparity|gap|drop|dropout|decrease/i.test(t)) return ["0%", "0%", "0%", "0%", "0%"];
+  return ["80%", "90%", "100%", "100%", "100%"];
+}
+
+// ---------------------------------------------------------------- the analysis
+async function analyzeUploads(files, log) {
+  const rep = { found: [], missing: [], notes: [] };
+  if (state.school.name && !(typeof CLOUD !== "undefined" && CLOUD.user && CLOUD.user.role === "school")) {   // keep the previous school; start a new slot
+    let n = 1; while (INDEX["s" + n] || INDEX["c_" + n]) n++; CUR = "s" + n;
+  }
+  state = blankState(); SIPIMG = [];
+  if (typeof CLOUD !== "undefined" && CLOUD.user && CLOUD.user.role === "school") state.school.id = CLOUD.user.school;
+  let docs = 0, finRows = [], aip = [], images = [];
+  for (const f of files) {
+    if (/\.(docx|pdf)$/i.test(f.name)) {
+      log(`Reading ${f.name}…`);
+      let r;
+      try { r = /\.pdf$/i.test(f.name) ? await readSipPdf(f, log) : await readSipDocx(f); }
+      catch (e) { rep.notes.push(`${f.name}: could not be opened (${e.message || e}). If it is password-protected or damaged, save it again as PDF or Word.`); continue; }
+      if (r.scanned) { rep.notes.push(`${f.name}: this PDF is a scan (pictures of pages), so its text cannot be read. Upload the Word file or a PDF saved from Word.`); images = images.concat(r.images); continue; }
+      if (r.pages) rep.found.push(`${f.name}: ${r.pages} PDF pages read.`);
+      docs++;
+      images = images.concat(r.images);
+      const s = state.school;
+      for (const k of ["name", "short", "id", "head", "head_pos", "address", "district"]) if (r.info[k] && !s[k]) s[k] = r.info[k];
+      if (docs === 1) state.levels = r.info.levels || "K6";
+      for (const [id, v] of Object.entries(r.kpi)) if (!state.targets[id]) state.targets[id] = { src: "SIP", base: v.vals[0] || "NDA", t: [v.vals[1], v.vals[2], v.vals[3]], bc2: "", bc3: "", note: v.so, from: v.text };
+      for (const p of r.projects) addPPA(p.name, p.acr);
+      if (!s.psds && r.info.psds) s.psds = r.info.psds;
+      if (!state.team.length) { const t = teamFromTables(r.tables); if (t.length >= 3) state.team = t; }
+      const sw = swotFromTables(r.tables); for (const k of "SWOT") if (!state.org[k].length) state.org[k] = sw[k];
+      for (const t of r.tables) finRows = finRows.concat(finRowsFromGrid(t, ""));
+      if (!state.school.motto) { const m = r.text.match(/(?:motto|tagline)\s*[:\-–]\s*([^\n]{6,90})/i); if (m) state.school.motto = m[1].trim(); }
+    } else if (/\.xlsx$/i.test(f.name)) {
+      log(`Reading ${f.name}…`);
+      for (const sh of await gridsFromXlsx(f)) {
+        const fr = finRowsFromGrid(sh.grid, "");
+        if (fr.length) { finRows = finRows.concat(fr); continue; }
+        const a = aipFromGrid(sh.grid);
+        if (a.length) { aip = aip.concat(a); const y = (sh.title + " " + f.name).match(YEAR); if (y) state.aipYear = y[1]; }
+      }
+    } else if (/\.(png|jpe?g)$/i.test(f.name)) {
+      images.push({ name: f.name, src: await fileToDataUrl(f), inHeader: /logo|seal/i.test(f.name), size: f.size, order: /logo|seal/i.test(f.name) ? -1 : 0 });
+    } else rep.notes.push(`${f.name}: this file type cannot be read here. Save it as PDF, Word (.docx) or Excel (.xlsx).`);
+  }
+  if (!docs) rep.missing.push("No readable SIP file (Word .docx or PDF) was uploaded – the targets and projects come from it.");
+  SIPIMG = images;
+
+  // profile
+  const s = state.school;
+  s.cover_line = { K6: "Kindergarten to Grade 6", K10: "Kindergarten to Grade 10", K12: "Kindergarten to Grade 12", SEC: "Grades 7 to 12" }[state.levels];
+  if (!s.short && s.name) s.short = s.name;
+  ensureTargets();
+  for (const p of state.ppas) p.outcome = guessOutcome(p);
+
+  // profile facts, enrolment and personnel from what was read
+  const T = state.targets, num = (v) => Number(String(v || "").split("|")[0].replace(/[^\d.]/g, "")) || 0;
+  const enrolIds = ["o2_1k", "o2_1e", "o2_1j", "o2_1s"].filter((id) => T[id] && T[id].src === "SIP");
+  if (enrolIds.length) {
+    const yrs = ["2025", "2026", "2027", "2028"];
+    state.trend = yrs.map((y, k) => {
+      const parts = enrolIds.map((id) => [id, num(k === 0 ? T[id].base : T[id].t[k - 1])]).filter((x) => x[1]);
+      const total = parts.filter(([id]) => id !== "o2_1k" || !T.o2_1e).reduce((a, [, v]) => a + v, 0);
+      return [y, String(total), (k === 0 ? "SIP target for 2025 (baseline)" : "SIP target") + ": " + parts.map(([id, v]) => ({ o2_1k: "Kinder", o2_1e: "Elem", o2_1j: "JHS", o2_1s: "SHS" })[id] + " " + v).join(" • ")];
+    }).filter((r) => +r[1]);
+  }
+  const teachers = ["o1_3", "o1_3j", "o1_3s"].map((id) => T[id] && T[id].src === "SIP" ? num(T[id].t[0]) : 0);
+  if (teachers[0]) { state.personnel = [["Teachers (from the SIP)", String(teachers[0])]]; state.school.teachers = String(teachers[0]); }
+  state.facts = [["School ID", s.id || ""], ["Address", s.address || ""], ["District", s.district || ""], ["Levels offered", s.cover_line],
+    ["Source", "Read from the uploaded SIP 2023–2028" + (aip.length ? " and AIP " + (state.aipYear || "") : "")]].filter((r) => r[1]);
+
+  // pictures and colors
+  log("Choosing the seal and photos…");
+  const pics = await pickPictures(images);
+  state.images = { seal: pics.seal, cover: pics.cover, photo: pics.photo };
+  if (pics.seal) { try { await themeFromSealQuiet(); } catch (e) {} }
+
+  // targets the SIP does not have: default planning-team targets, marked for review
+  let auto = 0;
+  for (const i of struct()) {
+    const g = state.targets[i.id];
+    if (g.src === "NEW" && g.t.every((x) => !x)) {
+      const d = defaultTarget(i); g.t = d.slice(0, 3); g.bc2 = d[3]; g.bc3 = d[4]; g.auto = true;
+      g.note = `New DEDP indicator; default target set by the app – review with the ${s.short || "school"} Planning Team.`; auto++;
+    }
+  }
+
+  // financial plan
+  for (const row of finRows) { const p = addPPA(row[1]); if (p) row[1] = p.name; }
+  for (const a of aip) { const p = addPPA(a.proj); if (p) a.proj = p.name; }
+  if (finRows.length) { state.finRows = finRows; state.fin = finFromRows(state, finRows); }
+  else if (aip.length) {
+    const y = state.aipYear; const col = ["2025", "2026", "2027", "2028"].indexOf(y);
+    state.finRows = aip.map((a) => { const ph = [null, null, null, null], fi = [null, null, null, null]; if (col >= 0) { ph[col] = a.phys || null; fi[col] = a.mooe + a.sef + a.oth; } return ["All", a.proj, "", a.output || a.act, "", ...ph, ...fi, a.sef ? "MOOE, SEF" : "MOOE", "AIP"]; });
+    state.fin = finFromRows(state, state.finRows);
+    rep.notes.push(`The SIP's six-year financial plan could not be read (it is usually a picture), so the Financial Plan is built from the AIP ${y || ""}. Add the SIP figures in Edit → Financial Plan if needed.`);
+  }
+  state.aip = aip;
+  for (const p of state.ppas) if (!p.outcome || p.outcome === 2) p.outcome = guessOutcome(p);
+
+  // narrative
+  log("Writing starter narratives…");
+  fillStarters(true);
+
+  // report
+  const cnt = { SIP: 0, NEW: 0, NA: 0 }; struct().forEach((i) => cnt[state.targets[i.id].src]++);
+  rep.found.push(`School: ${s.name || "?"}${s.id ? " • School ID " + s.id : ""} • ${s.cover_line}`);
+  rep.found.push(`${cnt.SIP} targets copied from the SIP KPI tables; ${cnt.NA} not applicable.`);
+  if (auto) rep.notes.push(`${auto} indicators are not in the SIP. They got default targets (80% → 90% → 100%, or 1 per year) marked "review with the Planning Team".`);
+  rep.found.push(`${state.ppas.length} projects found (names and acronym meanings as written in the SIP).`);
+  rep[state.team.length ? "found" : "missing"].push(state.team.length ? `${state.team.length} Planning Team members.` : "Planning Team list not found – the approval page will be short.");
+  rep[state.org.S.length ? "found" : "missing"].push(state.org.S.length ? "Organizational SWOT taken from the SIP." : "No SWOT table found – the whole-school SWOT is empty.");
+  rep[state.fin.length ? "found" : "missing"].push(state.fin.length ? `Financial plan: ${state.fin.length} project blocks${finRows.length ? " from the SIP" : " from the AIP"}.` : "No financial plan or AIP could be read.");
+  if (aip.length) rep.found.push(`AIP ${state.aipYear || ""}: ${aip.length} lines.`);
+  rep[pics.seal ? "found" : "missing"].push(pics.seal ? (pics.sealGuess ? "Seal cut from the header picture (check it)." : "School seal found.") : "No school seal found in the SIP – the Division seal is used. Add the school logo (.png/.jpg) in step 1 to use it.");
+  rep[pics.cover ? "found" : "missing"].push(pics.cover ? "Cover photo chosen from the SIP." : "No photo found for the cover.");
+  for (const k of ["head", "psds"]) if (!s[k]) rep.missing.push(k === "head" ? "School Head's name not found." : "PSDS name not found.");
+  rep.notes.push("SWOT, challenges and strategies per indicator are general starter text built from the SIP's projects. Edit them for a stronger plan (optional).");
+  save();
+  return rep;
+}
+async function themeFromSealQuiet() {
+  const im = await loadImg(state.images.seal);
+  const cv = document.createElement("canvas"); cv.width = 80; cv.height = 80; const c = cv.getContext("2d"); c.drawImage(im, 0, 0, 80, 80);
+  const d = c.getImageData(0, 0, 80, 80).data; const bins = {};
+  for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 200) continue; const [hh, ss, ll] = rgb2hsl(d[i], d[i + 1], d[i + 2]); if (ss < 0.35 || ll < 0.15 || ll > 0.8) continue; const k = Math.round(hh * 24) % 24; bins[k] = (bins[k] || 0) + 1; }
+  const top = Object.entries(bins).sort((a, b) => b[1] - a[1])[0]; if (!top) return;
+  const hue = +top[0] / 24, hx = (l, s) => hsl2hex(hue, s, l);
+  state.theme = { main: hx(0.2, 0.45), cover: hx(0.3, 0.65), cover_text: hx(0.92, 0.6), accent: "E3B341", gold: "F2D27E", lgold: "FFF6DE", lblue: hx(0.94, 0.45) }; state.themeName = "Seal";
+}
+
+// ---------------------------------------------------------------- the page
+function viewQuick(m) {
+  const fileIn = h("input", { type: "file", multiple: true, accept: ".docx,.pdf,.xlsx,.png,.jpg,.jpeg", hidden: true, onchange: (e) => addFiles(e.target.files) });
+  const list = h("ul", { class: "files" });
+  const drawList = () => { list.innerHTML = ""; UPLOADS.forEach((f, k) => list.append(h("li", {}, f.name, h("button", { class: "x", onclick: () => { UPLOADS.splice(k, 1); drawList(); } }, "×")))); };
+  const addFiles = (fs) => { for (const f of fs) if (!UPLOADS.some((u) => u.name === f.name)) UPLOADS.push(f); drawList(); };
+  const drop = h("div", { class: "drop", onclick: () => fileIn.click(),
+    ondragover: (e) => { e.preventDefault(); drop.classList.add("over"); }, ondragleave: () => drop.classList.remove("over"),
+    ondrop: (e) => { e.preventDefault(); drop.classList.remove("over"); addFiles(e.dataTransfer.files); } },
+    h("b", {}, "Drop the school's files here, or click to choose"),
+    h("div", { class: "muted" }, "SIP 2023–2028 (Word .docx or PDF) • AIP or financial plan (Excel .xlsx) • optional: school logo (.png/.jpg)"));
+  const logEl = h("p", { class: "muted" });
+  const repEl = h("div", {});
+  const showReport = (rep) => {
+    repEl.innerHTML = "";
+    repEl.append(h("ul", { class: "checks" },
+      ...rep.found.map((t) => h("li", { class: "okl" }, "✔ " + t)), ...rep.missing.map((t) => h("li", { class: "bad" }, "✖ " + t)), ...rep.notes.map((t) => h("li", { class: "warn" }, "• " + t))));
+    if (state.images.seal || state.images.cover) repEl.append(h("div", { class: "row" },
+      state.images.seal ? h("img", { src: state.images.seal, style: "width:80px" }) : "", state.images.cover ? h("img", { src: state.images.cover, style: "height:80px" }) : "",
+      h("span", { class: "swatch", style: `background:#${state.theme.cover};color:#fff;padding:6px 12px;border-radius:6px` }, "colors")));
+  };
+  const analyze = async () => {
+    if (!UPLOADS.length) { toast("Upload the SIP first.", true); return; }
+    repEl.innerHTML = ""; btnA.disabled = true;
+    try { REPORT = await analyzeUploads(UPLOADS, (t) => (logEl.textContent = t)); logEl.textContent = "Done."; showReport(REPORT); btnC.disabled = false; }
+    catch (e) { console.error(e); logEl.textContent = "Could not read the files: " + e.message; }
+    btnA.disabled = false;
+  };
+  const btnA = h("button", { class: "big", onclick: analyze }, "Read and analyze");
+  const btnC = h("button", { class: "big", disabled: !state.school.name && !REPORT, onclick: () => generate("all") }, "Create the 3 files");
+  m.append(
+    h("h2", {}, "Make the DEDP SIP files in three steps"),
+    h("div", { class: "card step" }, h("div", { class: "num" }, "1"), h("div", {}, h("h3", {}, "Upload"), drop, fileIn, list)),
+    h("div", { class: "card step" }, h("div", { class: "num" }, "2"), h("div", {}, h("h3", {}, "Read and analyze"),
+      h("p", { class: "muted" }, "The app reads the SIP's KPI tables, projects, planning team, SWOT, pictures and the financial plan or AIP, and writes the plan. Nothing is sent anywhere."),
+      btnA, logEl, repEl)),
+    h("div", { class: "card step" }, h("div", { class: "num" }, "3"), h("div", {}, h("h3", {}, "Create"),
+      h("p", { class: "muted" }, "Downloads the Word SIP, the Excel SIP workbook and the SWOT Matrix (in one zip)."),
+      h("div", { class: "row" }, btnC,
+        h("button", { class: "ghost", onclick: () => generate("docx") }, "Word only"), h("button", { class: "ghost", onclick: () => generate("xlsx") }, "Excel only"), h("button", { class: "ghost", onclick: () => generate("swot") }, "SWOT only")),
+      h("p", { id: "gen-status", class: "muted" }),
+      h("p", { class: "muted" }, "Optional: check or change anything in the Edit tabs above (School, Targets, Projects, Narrative, Financial Plan) before creating."))));
+  if (REPORT) showReport(REPORT);
+  drawList();
+}

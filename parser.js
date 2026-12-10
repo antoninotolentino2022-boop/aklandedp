@@ -49,9 +49,18 @@ async function readSipDocx(file) {
     const mime = ext === "jpg" ? "image/jpeg" : `image/${ext}`;
     images.push({ name: base, src: `data:${mime};base64,${b64}`, inHeader: hf.has(base), size: b64.length * 0.75 });
   }
+  // order of appearance in the document (cover pictures come first)
+  try {
+    const rels = await zip.file("word/_rels/document.xml.rels").async("string");
+    const map = {}; for (const m of rels.matchAll(/Id="([^"]+)"[^>]*Target="media\/([^"]+)"/g)) map[m[1]] = m[2];
+    for (const m of rels.matchAll(/Target="media\/([^"]+)"[^>]*Id="([^"]+)"/g)) map[m[2]] = m[1];
+    let k = 0; const ord = {};
+    for (const m of xml.matchAll(/r:embed="([^"]+)"/g)) { const n = map[m[1]]; if (n && !(n in ord)) ord[n] = k++; }
+    images.forEach((im) => (im.order = im.name in ord ? ord[im.name] : 9999));
+  } catch (e) { images.forEach((im) => (im.order = 9999)); }
   images.sort((a, b) => (b.inHeader - a.inHeader) || (b.size - a.size));
 
-  return { text, tables, images, info: guessSchool(text, file.name), kpi: readKpi(tables), projects: findProjects(text + "\n" + tables.flat(2).join("\n"), tables, cellParas) };
+  return { text, tables, cellParas, images, info: guessSchool(text, file.name), kpi: readKpi(tables), projects: findProjects(text + "\n" + tables.flat(2).join("\n"), tables, cellParas) };
 }
 
 // ---------------------------------------------------------------- school facts
@@ -77,8 +86,28 @@ function guessSchool(text, fname) {
   const jhs = /junior high school|grade [7-9]\b|grade 10\b|\bJHS\b/i.test(text);
   info.levels = shs ? "K12" : jhs ? "K10" : "K6";
   if (/national high school/i.test(info.name || "")) info.levels = "SEC";
-  const head = text.match(/([A-Z][A-Z.ñÑ ]{6,40}?)\s*[,\n]\s*(School Principal(?: [IV]+)?|Principal [IV]+|Head Teacher [IV]+|Teacher-in-Charge|School Head)/);
-  if (head) { info.head = head[1].trim(); info.head_pos = head[2]; }
+  // School Head: the most frequent real name written before a head's position (not a committee title)
+  const JUNK = /COORDINATOR|COMMITTEE|CHAIR|MEMBER|OFFICER|FACILIT|PROGRAM|TEACHER|ADVISER|PRESIDENT|SCHOOL|PLAN|TEAM|DIVISION|DISTRICT|REPORT|SIGNATURE|APPROVED|PREPARED|NOTED|HEAD|PTA|SGC|SPT|GPTA|LEARNER|STUDENT|PARENT|BARANGAY|CAPTAIN|KAGAWAD|LGU|OFFICIAL|REPRESENTATIVE|MANAGEMENT|DEVELOPMENT|IMPROVEMENT|OBJECTIVE|STRATEG/;
+  const heads = {};
+  for (const m of text.matchAll(/([A-Z][A-Z.ñÑ ]{6,40}?)\s*[,\n]\s*(School Principal(?: [IV]+)?|Principal [IV]+|Head Teacher [IV]+|Teacher-in-Charge|School Head)/g)) {
+    const n = m[1].trim().replace(/^(?:DR|MRS?|MS)\.\s*/, "");
+    if (JUNK.test(n) || n.split(/\s+/).length < 2) continue;
+    const k = n + "|" + m[2]; heads[k] = (heads[k] || 0) + 1 + (/ [A-Z]\. /.test(n) ? 1 : 0);
+  }
+  const hb = Object.entries(heads).sort((a, b) => b[1] - a[1])[0];
+  if (hb) { const [n, pos] = hb[0].split("|"); info.head = n; info.head_pos = pos; }
+  else {   // "…the School Principal, Mrs. Sally V. Agapito…" written in a sentence
+    let best = null;
+    for (const m of text.matchAll(/(School\s+Principal(?:\s+[IV]+\b)?|Principal\s+[IV]+\b|Head\s+Teacher\s+[IV]+\b|Teacher-in-Charge|School\s+Head),?\s+(Mrs?\.|Ms\.|Dr\.|Sir|Ma'am)?\s*([A-Z][a-zñ]+(?:\s+[A-Z]\.)?(?:\s+[A-Z][a-zñ]+){1,2})/g)) {
+      const n = m[3].replace(/\s+/g, " ").toUpperCase();
+      if (JUNK.test(n)) continue;
+      const sc = (m[2] ? 2 : 0) + (/ [A-Z]\. /.test(n) ? 2 : 0);
+      if (!best || sc > best.sc) best = { sc, n, pos: m[1].replace(/\s+/g, " ") };
+    }
+    if (best) { info.head = best.n; info.head_pos = best.pos; }
+  }
+  const ps = text.match(/([A-Z][A-Za-zñÑ. ]{6,40}?),?\s*(?:Ed\.?D\.?|Ph\.?D\.?)?\s*\n?\s*Public Schools District Supervisor/);
+  if (ps) info.psds = ps[1].trim().toUpperCase();
   const addr = text.match(/(?:Brgy\.?|Barangay)\s+([A-Z][\w-]+(?: [A-Z][\w-]+)?),?\s+([A-Z][a-z]+),?\s+Aklan/);
   if (addr) info.address = `${addr[1]}, ${addr[2]}, Aklan`;
   const dist = text.match(/District of ([A-Z][a-z]+(?: (?:East|West|I|II))?)/);
@@ -145,7 +174,7 @@ function normVal(code, v) {
   return v;
 }
 function cleanVal(s) {
-  return String(s || "").replace(/([A-Za-z])-\s?([a-z])/g, "$1$2").replace(/%%/g, "%").replace(/\b1\.O(\d)/g, "1.0$1").replace(/(\d), (\d{3})/g, "$1,$2").replace(/(\d) (\d{3})\b/g, "$1$2").replace(/W\/out/gi, "Without").replace(/\s+/g, " ").trim();
+  return String(s || "").replace(/([A-Za-z])\s+-([a-z])/g, "$1$2").replace(/(\d)\s+%/g, "$1%").replace(/W\/\s+out/gi, "W/out").replace(/(\d\.\d+)\s(\d)\b/g, "$1$2").replace(/([a-z]{3,})\s([a-z])(?![\w])/g, "$1$2").replace(/([A-Za-z])-\s?([a-z])/g, "$1$2").replace(/%%/g, "%").replace(/\b1\.O(\d)/g, "1.0$1").replace(/(\d), (\d{3})/g, "$1,$2").replace(/(\d) (\d{3})\b/g, "$1$2").replace(/W\/out/gi, "Without").replace(/\s+/g, " ").trim();
 }
 function cleanAll(s) {
   return fixWords(cleanVal(s));
@@ -179,7 +208,7 @@ function mapSO(code, t) {
     case "2.2": return a("o2_22");
     case "2.3": return L ? ["o2_23s"] : ["o2_23"];
     case "2.4.1": return a("o2_24a");
-    case "2.4.2": return a(/21st/i.test(t) ? "o2_24c" : "o2_24b");
+    case "2.4.2": return a(/21\s*st\b|\bst\s*21/i.test(t) ? "o2_24c" : "o2_24b");
     case "3.2.1": return [/grade 12|grade 7/i.test(t) ? "o2_2s" : /grade 10/i.test(t) ? "o2_2j" : "o2_2"];
     case "3.3.1": return ["o4_1en"];
     case "3.3.2": return ["o4_1fi"];

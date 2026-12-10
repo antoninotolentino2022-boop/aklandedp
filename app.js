@@ -105,10 +105,11 @@ async function backupAll() {
 
 // ============================================================== reading the SIP
 async function onSipFile(file) {
-  if (!/\.docx$/i.test(file.name)) { toast("Please upload the SIP as a Word file (.docx). Save a .doc or PDF as .docx first.", true); return; }
+  if (!/\.(docx|pdf)$/i.test(file.name)) { toast("Please upload the SIP as a Word file (.docx) or PDF. Save a .doc as .docx first.", true); return; }
   $("#start-status").innerHTML = "<p>Reading the SIP… this can take a minute for a large file.</p>";
   try {
-    const r = await readSipDocx(file);
+    const r = /\.pdf$/i.test(file.name) ? await readSipPdf(file, (m) => ($("#start-status").innerHTML = `<p>${m}</p>`)) : await readSipDocx(file);
+    if (r.scanned) { $("#start-status").innerHTML = "<p class='err'>This PDF is a scan (pictures of pages), so its text cannot be read. Upload the Word file or a PDF saved from Word.</p>"; return; }
     SIPIMG = r.images; LASTKPI = r.kpi;
     const s = state.school, inf = r.info;
     for (const k of ["name", "short", "id", "head", "head_pos", "address", "district"]) if (inf[k] && !s[k]) s[k] = inf[k];
@@ -159,20 +160,20 @@ function ensureTargets() {
 }
 
 // ============================================================== tabs
-const TABS = [["start", "1 Start"], ["school", "2 School"], ["targets", "3 Targets"], ["projects", "4 Projects"], ["narr", "5 Narrative"], ["fin", "6 Financial Plan"], ["gen", "7 Generate"], ["help", "Help"], ["about", "About"], ["support", "Support"]];
+const TABS = [["quick", "Make the files"], ["start", "Schools"], ["school", "Edit: School"], ["targets", "Targets"], ["projects", "Projects"], ["narr", "Narrative"], ["fin", "Financial Plan"], ["gen", "Checks"], ["help", "Help"], ["about", "About"], ["support", "Support"]];
 function go(tab) {
   $$("nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   const main = $("#main"); main.innerHTML = "";
-  ({ accounts: viewAccounts, start: viewStart, school: viewSchool, targets: viewTargets, projects: viewProjects, narr: viewNarr, fin: viewFin, gen: viewGen, help: viewHelp, about: viewAbout, support: viewSupport })[tab](main);
+  ({ quick: viewQuick, accounts: viewAccounts, start: viewStart, school: viewSchool, targets: viewTargets, projects: viewProjects, narr: viewNarr, fin: viewFin, gen: viewGen, help: viewHelp, about: viewAbout, support: viewSupport })[tab](main);
   window.scrollTo(0, 0);
 }
 
 // ---------------------------------------------------------------- Start
 function viewStart(m) {
   m.append(h("h2", {}, "Start"),
-    h("p", {}, "Upload the school's SIP 2023–2028 as a Word file (.docx). The app reads the KPI tables, project names and pictures. Everything stays on this computer."),
+    h("p", {}, "Upload the school's SIP 2023–2028 as a Word file (.docx) or PDF. The app reads the KPI tables, project names and pictures. Everything stays on this computer."),
     h("div", { class: "card" },
-      h("label", { class: "big" }, "SIP Word file (.docx) ", h("input", { type: "file", accept: ".docx", onchange: (e) => e.target.files[0] && onSipFile(e.target.files[0]) })),
+      h("label", { class: "big" }, "SIP file (.docx or .pdf) ", h("input", { type: "file", accept: ".docx,.pdf", onchange: (e) => e.target.files[0] && onSipFile(e.target.files[0]) })),
       h("div", { id: "start-status" })),
     cloudCard(),
     h("div", { class: "card" },
@@ -669,7 +670,7 @@ function viewHelp(m) {
   m.innerHTML = `<h2>Help</h2><div class="card">
   <h3>What this app does</h3><p>It turns a school's SIP 2023–2028 into the three DEDP-aligned files for the REDP midterm review: the Word SIP, the Excel SIP workbook and the SWOT Matrix. It runs entirely in your browser – no internet is needed after the page loads, and no data is sent anywhere.</p>
   <h3>Steps</h3><ol>
-  <li><b>Start</b> – upload the SIP Word file (.docx). The app copies the KPI targets it can read, lists project names and collects the pictures. A PDF or .doc must first be saved as .docx in Word.</li>
+  <li><b>Start</b> – upload the SIP Word file (.docx). The app copies the KPI targets it can read, lists project names and collects the pictures. A PDF saved from Word works too; a scanned PDF or an old .doc does not (save a .doc as .docx in Word).</li>
   <li><b>School</b> – check the details, choose the seal (click its center, size the circle), cover photo, contents-page photo and colors; fill in profile facts, enrolment, personnel, the planning team and the whole-school SWOT.</li>
   <li><b>Targets</b> – check every row. SIP = copied from the SIP (baseline = SIP 2025 column; 2026–2028 unchanged). NEW = not measured in the SIP; the planning team sets targets. NA = not applicable. Targets the app could not read (for example tables saved as pictures) must be typed from the SIP.</li>
   <li><b>Projects</b> – keep the SIP's project names and acronym meanings; remove anything that is not this school's; add DepEd programs and new projects for gaps.</li>
@@ -705,6 +706,6 @@ async function boot() {
   ensureTargets();
   await cloudBoot();
   if (cloudOn() && CLOUD.user.role === "admin") nav.append(h("button", { "data-tab": "accounts", onclick: () => go("accounts") }, "Accounts"));
-  go(state.school.name && !(cloudOn() && CLOUD.user.role === "admin") ? "school" : "start");
+  go("quick");
 }
 window.addEventListener("DOMContentLoaded", boot);

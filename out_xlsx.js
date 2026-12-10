@@ -144,7 +144,7 @@ async function buildSipXlsx(D, IMG) {
   sh.row([[2, "Position", HDR], [3, "Number", HDR]]);
   const pf = sh.r;
   for (const [p, n] of D.personnel) sh.row([[2, p, null], [3, Number(n) || 0, { align: CWRAP }]]);
-  sh.row([[2, "TOTAL", { bold: true, fill: LGOLD }], [3, `=SUM(C${pf}:C${sh.r - 1})`, { bold: true, fill: LGOLD, align: CWRAP }]]);
+  if (sh.r > pf) sh.row([[2, "TOTAL", { bold: true, fill: LGOLD }], [3, `=SUM(C${pf}:C${sh.r - 1})`, { bold: true, fill: LGOLD, align: CWRAP }]]);
   sh.blank();
   sh.row([[2, 6, "School Planning Team (SPT)", { bold: true, color: NAVY, border: false }]]);
   sh.row([[2, "Name", HDR], [3, 5, "Position / Sector", HDR], [6, "Role in SPT", HDR]]);

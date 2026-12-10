@@ -2,7 +2,7 @@ DEDP SIP Builder – Schools Division of Aklan
 Designed and developed by: Mr. Antoniño F. Tolentino, Head Teacher I, Camanci Sur Elementary School
 
 WHAT IT IS
-A web app that turns a school's SIP 2023–2028 (Word .docx) into the three DEDP-aligned files:
+A web app that turns a school's SIP 2023–2028 (Word .docx or PDF) into the three DEDP-aligned files:
 the Word SIP, the Excel SIP workbook and the SWOT Matrix. It runs entirely in the browser:
 no server, no account, no AI credits. Files never leave the user's computer.
 

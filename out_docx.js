@@ -94,7 +94,7 @@ cover.push(T([CW], [HR([
     shading: { type: ShadingType.CLEAR, color: "auto", fill: TH.cover }, margins: { top: 120, bottom: 100, left: 300, right: 300 },
     children: [
       P(S.name, { align: AlignmentType.CENTER, size: 36, bold: true, color: "FFFFFF", after: 40 }),
-      P(`${S.address}  •  School ID ${S.id}  •  ${S.cover_line}`, { align: AlignmentType.CENTER, size: 18, italic: true, color: TH.cover_text, after: 120 }),
+      P(`${[S.address, S.id ? "School ID " + S.id : "", S.cover_line].filter(Boolean).join("  •  ")}`, { align: AlignmentType.CENTER, size: 18, italic: true, color: TH.cover_text, after: 120 }),
       new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 20 }, children: [
         new TextRun({ text: "DEDP-ALIGNED SCHOOL IMPROVEMENT PLAN", font: FONT, size: 30, bold: true, color: BRIGHTGOLD })] }),
       new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 40 }, children: [

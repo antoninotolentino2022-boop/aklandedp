@@ -123,8 +123,8 @@ function finFromRows(state, rows) {
   const txt = (v) => (v === null || v === "" ? null : String(v));
   let cur = null;
   for (const r of rows) {
-    const level = txt(r[0]) || "All", pname = (txt(r[1]) || "Unnamed project").trim(), origin = /new/i.test(r[14] || "") ? "NEW" : "SIP";
-    let p = state.ppas.find((x) => x.name.toLowerCase() === pname.toLowerCase());
+    const level = txt(r[0]) || "All", pname = (txt(r[1]) || "Unnamed project").trim(), origin = /new/i.test(r[14] || "") ? "NEW" : /aip/i.test(r[14] || "") ? "AIP" : "SIP";
+    let p = state.ppas.find((x) => (typeof normName === "function" ? normName(x.name) === normName(pname) : x.name.toLowerCase() === pname.toLowerCase()));
     if (!p) {
       p = { code: nextCode(state), name: pname, acr: "", status: origin === "NEW" ? "New (proposed)" : "Continue (SIP 2023–2028)", outcome: 2, lead: "", desc: "" };
       state.ppas.push(p);
@@ -135,7 +135,7 @@ function finFromRows(state, rows) {
       continue;
     }
     const ind = `${level === "All" ? "All levels" : level}: ${txt(r[2]) || ""}`;
-    const obj = origin === "SIP" ? "As stated in the SIP 2023–2028." : "New project proposed by the School Planning Team.";
+    const obj = origin === "SIP" ? "As stated in the SIP 2023–2028." : origin === "AIP" ? "As stated in the Annual Implementation Plan." : "New project proposed by the School Planning Team.";
     const entry = [Number(p.outcome) || 2, ind, p.code, null, obj, origin, [out], fund("", r[13])];
     fin.push(entry);
     cur = { level, code: p.code, origin, entry };

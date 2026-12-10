@@ -61,3 +61,10 @@ details.narr.starter { border-left: 4px solid #f0ad4e; } details.narr:not(.start
 .narr .row { flex-wrap: nowrap; }
 tr.cur td { background: #eef6ff; }
 .modal-in.login { width: 360px; display: flex; flex-direction: column; gap: 10px; }
+.step { display: flex; gap: 16px; } .step > div:last-child { flex: 1; }
+.step .num { width: 44px; height: 44px; border-radius: 50%; background: var(--c); color: #fff; font-size: 22px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: 0 0 44px; }
+.drop { border: 2px dashed #9fb0cf; border-radius: 10px; padding: 26px; text-align: center; cursor: pointer; background: #f8faff; }
+.drop.over { background: #e6efff; border-color: var(--c); }
+.files { margin: 8px 0 0; padding-left: 18px; } .files li { font-size: 14px; }
+button.big { font-size: 16px; padding: 12px 22px; } button:disabled { opacity: .45; cursor: default; }
+.checks li.okl { color: #2e7d32; }

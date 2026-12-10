@@ -3,7 +3,8 @@
  * Designed and developed by: Mr. Antoniño F. Tolentino, Head Teacher I, Camanci Sur Elementary School
  *
  * SETUP (once):
- * 1. Create a Google Sheet, e.g. "DEDP SIP Builder – Accounts". Extensions → Apps Script. Paste this file. Save.
+ * 1. Open script.google.com → New project (or a Google Sheet → Extensions → Apps Script). Paste this file. Save.
+ *    If the script is not inside a Sheet, setup creates the Sheet "DEDP SIP Builder – Accounts" in your Drive.
  * 2. Run the function `setup` (select it, click Run, allow access). Open View → Executions / the log:
  *    it shows the admin username and password. Change the password after first login.
  * 3. Deploy → New deployment → type "Web app": Execute as "Me", Who has access "Anyone". Deploy.
@@ -17,8 +18,18 @@
 const SALT_KEY = "DEDP_SALT";
 const FOLDER_NAME = "DEDP SIP Builder Drafts";
 
+function book_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty("SHEET_ID");
+  if (id) return SpreadsheetApp.openById(id);
+  let ss = null;
+  try { ss = SpreadsheetApp.getActive(); } catch (e) {}
+  if (!ss) ss = SpreadsheetApp.create("DEDP SIP Builder – Accounts");
+  props.setProperty("SHEET_ID", ss.getId());
+  return ss;
+}
 function setup() {
-  const ss = SpreadsheetApp.getActive();
+  const ss = book_();
   let a = ss.getSheetByName("Accounts");
   if (!a) { a = ss.insertSheet("Accounts"); a.appendRow(["Username", "Password hash", "Role", "School ID", "School name", "Active", "Created", "Last login"]); a.setFrozenRows(1); }
   let d = ss.getSheetByName("Drafts");
@@ -31,6 +42,7 @@ function setup() {
     a.appendRow(["admin", hash_(pw), "admin", "", "Division / District Admin", true, new Date(), ""]);
     Logger.log("ADMIN ACCOUNT  username: admin   password: " + pw + "   (change it after logging in)");
   } else Logger.log("Setup already done. Admin account exists.");
+  Logger.log("Accounts sheet: " + ss.getUrl());
 }
 
 // ------------------------------------------------------------------ web API (POST, JSON body as text/plain)
@@ -63,7 +75,7 @@ function hash_(pw) {
   return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + "|" + pw));
 }
 function randomPw_() { const c = "abcdefghjkmnpqrstuvwxyz23456789"; let s = ""; for (let i = 0; i < 8; i++) s += c[Math.floor(Math.random() * c.length)]; return s; }
-function sheet_(n) { return SpreadsheetApp.getActive().getSheetByName(n); }
+function sheet_(n) { return book_().getSheetByName(n); }
 function findUser_(username) {
   const v = sheet_("Accounts").getDataRange().getValues();
   for (let r = 1; r < v.length; r++) if (String(v[r][0]).toLowerCase() === String(username).toLowerCase()) return { row: r + 1, username: v[r][0], hash: v[r][1], role: v[r][2], school: String(v[r][3]), name: v[r][4], active: v[r][5] !== false && v[r][5] !== "FALSE" };
