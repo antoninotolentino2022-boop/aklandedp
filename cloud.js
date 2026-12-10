@@ -66,7 +66,20 @@ async function openCloudSchool(school, name, quiet) {
   } catch (e) { toast("Could not open: " + e.message, true); }
 }
 
+// work made on this computer by an admin goes to that school's cloud folder once its School ID is known
+async function claimForSchool() {
+  if (!cloudOn() || CUR.startsWith("c_") || CLOUD.user.role !== "admin" || state.localOnly) return;
+  const id = String(state.school.id || "").trim();
+  if (!/^\d{6}$/.test(id)) return;
+  const old = CUR, key = "c_" + id;
+  INDEX[key] = INDEX[old] || state.school.short || state.school.name || id; delete INDEX[old];
+  CUR = key;
+  await DB.set("school:" + key, JSON.stringify(state));
+  try { const db = await DB.open(); db.transaction("kv", "readwrite").objectStore("kv").delete("school:" + old); } catch (e) {}
+  await DB.set("index", JSON.stringify(INDEX)); await DB.set("current", CUR);
+}
 function cloudSaveSoon() {
+  if (cloudOn() && !CUR.startsWith("c_") && CLOUD.user.role === "admin" && !state.localOnly && /^\d{6}$/.test(String(state.school.id || "").trim())) { claimForSchool().then(cloudSaveSoon); return; }
   if (!cloudOn() || !CUR.startsWith("c_")) return;
   clearTimeout(CLOUD.timer);
   CLOUD.timer = setTimeout(async () => {

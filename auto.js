@@ -210,6 +210,7 @@ async function analyzeUploads(files, log) {
   if (state.school.name && !(typeof CLOUD !== "undefined" && CLOUD.user && CLOUD.user.role === "school")) {   // keep the previous school; start a new slot
     let n = 1; while (INDEX["s" + n] || INDEX["c_" + n]) n++; CUR = "s" + n;
   }
+  const slotBefore = CUR;
   state = blankState(); SIPIMG = [];
   if (typeof CLOUD !== "undefined" && CLOUD.user && CLOUD.user.role === "school") state.school.id = CLOUD.user.school;
   let docs = 0, finRows = [], aip = [], images = [];
@@ -318,6 +319,27 @@ async function analyzeUploads(files, log) {
   rep[pics.cover ? "found" : "missing"].push(pics.cover ? "Cover photo chosen from the SIP." : "No photo found for the cover.");
   for (const k of ["head", "psds"]) if (!s[k]) rep.missing.push(k === "head" ? "School Head's name not found." : "PSDS name not found.");
   rep.notes.push("SWOT, challenges and strategies per indicator are general starter text built from the SIP's projects. Edit them for a stronger plan (optional).");
+
+  // signed in as admin: the work is saved under the school's own account (found by School ID or by name)
+  if (typeof CLOUD !== "undefined" && cloudOn() && CLOUD.user.role === "admin") {
+    try {
+      log("Finding the school's account…");
+      const L = (await api("list")).schools || [];
+      const nm = (x) => String(x || "").toUpperCase().replace(/\bI\.?S\.?$/, "INTEGRATED SCHOOL").replace(/\bE\.?S\.?$/, "ELEMENTARY SCHOOL").replace(/\bN\.?H\.?S\.?\b/, "NATIONAL HIGH SCHOOL").replace(/[^A-Z0-9]/g, "");
+      if (!s.id && s.name) {
+        const hit = L.filter((x) => nm(x.name) === nm(s.name));
+        if (hit.length === 1) { s.id = hit[0].school; rep.found.push(`School ID ${s.id} taken from the school's account (${hit[0].name}).`); }
+        else if (hit.length > 1) rep.missing.push(`More than one account is named "${s.name}". Type the School ID in Edit → School so the work is saved to the right school.`);
+      }
+      if (s.id) {
+        const ex = L.find((x) => String(x.school) === String(s.id));
+        if (!ex) rep.missing.push(`No account has School ID ${s.id}. The work stays on this computer only; add the school under Accounts to keep it in the cloud.`);
+        else if (ex.updated && !confirm(`${ex.name} (${s.id}) already has saved work in the cloud, last saved ${new Date(ex.updated).toLocaleString()} by ${ex.by || "?"}.\n\nReplace it with this new reading of the uploaded files?\n\nOK = replace   •   Cancel = keep theirs; this new work stays on this computer only`)) {
+          state.localOnly = true; rep.notes.push(`Kept ${ex.name}'s cloud work. This new reading is saved on this computer only (Schools tab).`);
+        } else rep.found.push(`Saved to ${ex.name}'s folder in the cloud – the school sees it when it signs in.`);
+      } else rep.missing.push("School ID not found. Type it in Edit → School; the work is then saved to that school's folder in the cloud.");
+    } catch (e) { rep.notes.push("Could not reach the accounts list (" + (e.message || e) + "). The work is saved on this computer."); }
+  }
   save();
   return rep;
 }
