@@ -319,6 +319,9 @@ async function analyzeUploads(files, log) {
   rep[pics.cover ? "found" : "missing"].push(pics.cover ? "Cover photo chosen from the SIP." : "No photo found for the cover.");
   for (const k of ["head", "psds"]) if (!s[k]) rep.missing.push(k === "head" ? "School Head's name not found." : "PSDS name not found.");
   rep.notes.push("SWOT, challenges and strategies per indicator are general starter text built from the SIP's projects. Edit them for a stronger plan (optional).");
+  rep.notes.push("Strengths and Weaknesses follow the Division SWOT rule: a number, then \"which led to\" (strengths) or \"which resulted to\" (weaknesses) and the result. The number is the school's 2025–2026 baseline; where the SIP has no data the app puts an estimate based on the school's size and targets.");
+  const nEst = Object.values(state.narr || {}).filter((n) => n.swot && n.swot.est).length;
+  if (nEst) rep.notes.push(`${nEst} indicators use estimated numbers in their SWOT. They are marked in the Narrative tab – check them before submitting.`);
 
   // signed in as admin: the work is saved under the school's own account (found by School ID or by name)
   if (typeof CLOUD !== "undefined" && cloudOn() && CLOUD.user.role === "admin") {
@@ -384,7 +387,7 @@ function viewQuick(m) {
   const btnA = h("button", { class: "big", onclick: analyze }, "Read and analyze");
   const btnC = h("button", { class: "big", disabled: !state.school.name && !REPORT, onclick: () => generate("all") }, "Create the 3 files");
   m.append(
-    h("h2", {}, "Make the DEDP SIP files in three steps"),
+    h("h2", {}, "Make the DEDP SIP files: upload, read, create, submit"),
     h("div", { class: "card step" }, h("div", { class: "num" }, "1"), h("div", {}, h("h3", {}, "Upload"), drop, fileIn, list)),
     h("div", { class: "card step" }, h("div", { class: "num" }, "2"), h("div", {}, h("h3", {}, "Read and analyze"),
       h("p", { class: "muted" }, "The app reads the SIP's KPI tables, projects, planning team, SWOT, pictures and the financial plan or AIP, and writes the plan. Nothing is sent anywhere."),
@@ -394,7 +397,24 @@ function viewQuick(m) {
       h("div", { class: "row" }, btnC,
         h("button", { class: "ghost", onclick: () => generate("docx") }, "Word only"), h("button", { class: "ghost", onclick: () => generate("xlsx") }, "Excel only"), h("button", { class: "ghost", onclick: () => generate("swot") }, "SWOT only")),
       h("p", { id: "gen-status", class: "muted" }),
-      h("p", { class: "muted" }, "Optional: check or change anything in the Edit tabs above (School, Targets, Projects, Narrative, Financial Plan) before creating."))));
+      h("p", { class: "muted" }, "Optional: check or change anything in the Edit tabs above (School, Targets, Projects, Narrative, Financial Plan) before creating."))),
+    submitCard());
   if (REPORT) showReport(REPORT);
   drawList();
+}
+
+// Step 4: submit the files in the Division's Google Form, and mark it so the Division sees it in Monitoring
+function submitCard() {
+  const done = state.submitted;
+  const stat = h("p", { class: done ? "ok" : "muted" }, done ? `Marked as submitted on ${new Date(done).toLocaleString("en-PH", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}${state.submittedBy ? " by " + state.submittedBy : ""}.` : "After uploading in the form, click “I have submitted” so the Division Office sees it in Monitoring.");
+  return h("div", { class: "card step" }, h("div", { class: "num" }, "4"), h("div", {}, h("h3", {}, "Submit to the Division"),
+    h("p", { class: "muted" }, "Upload the 3 files (Word SIP, Excel SIP workbook and SWOT Matrix) in the Division's Google Form. Sign in with your Google account when the form asks."),
+    h("div", { class: "row" },
+      h("a", { class: "btn big", href: APP.submitUrl, target: "_blank", rel: "noopener" }, "Open the Division upload form"),
+      h("button", { class: done ? "ghost" : "", onclick: () => {
+        if (state.submitted && !confirm("Already marked as submitted. Mark again with today's date?")) return;
+        state.submitted = new Date().toISOString(); state.submittedBy = (typeof CLOUD !== "undefined" && CLOUD.user) ? (CLOUD.user.name || CLOUD.user.username) : "";
+        save(); go("quick"); toast("Marked as submitted.");
+      } }, done ? "Mark submitted again" : "I have submitted")),
+    stat));
 }

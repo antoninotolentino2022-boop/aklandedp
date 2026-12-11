@@ -36,6 +36,10 @@ class XSheet {
       else if (v !== null && v !== undefined) cell.value = v;
       const size = o.size || 11;
       cell.font = { name: XFONT, size, bold: !!o.bold, italic: !!o.italic, color: { argb: argb(o.color || "000000") } };
+      if (typeof v === "string" && /which (led|resulted) to/i.test(v) && !v.startsWith("=")) {   // SWOT rule: connector in bold, underlined
+        const f = { name: XFONT, size, color: { argb: argb(o.color || "000000") } };
+        cell.value = { richText: v.split(/(which led to|which resulted to)/i).filter((t) => t !== "").map((t) => ({ text: t, font: /^which (led|resulted) to$/i.test(t) ? Object.assign({ bold: true, underline: true }, f) : f })) };
+      }
       cell.alignment = o.align || WRAP;
       for (let c = c1; c <= c2; c++) {
         const x = ws.getCell(r, c);

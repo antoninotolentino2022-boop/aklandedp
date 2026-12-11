@@ -21,7 +21,12 @@ const ppaFull = (c) => PPA[c] ? `${PPA[c].name} (${PPA[c].acr})` : "";
 
 // ---------- primitives
 function R(text, o = {}) {
-  return new TextRun({ text: String(text ?? ""), font: FONT, size: o.size || 20, bold: o.bold, italics: o.italic, color: o.color });
+  return new TextRun({ text: String(text ?? ""), font: FONT, size: o.size || 20, bold: o.bold, italics: o.italic, color: o.color, underline: o.underline ? {} : undefined });
+}
+// SWOT rule: "which led to" / "which resulted to" in bold and underlined
+function swotP(text, o = {}) {
+  const parts = String(text ?? "").split(/(which led to|which resulted to)/i);
+  return P(parts.map((t, i) => R(t, Object.assign({}, o, i % 2 ? { bold: true, underline: true } : {}))), { after: 0 });
 }
 function P(text, o = {}) {
   const runs = Array.isArray(text) ? text : String(text ?? "").split("\n").flatMap((t, i, a) =>
@@ -278,13 +283,13 @@ for (const g of groups(D.ind)) {
     if (!it.swot) continue;
     const s = it.swot;
     wrows.push(HR([C(multi ? LBL(it) : `${g.no}. ${g.title}`, ww[0], { bold: true, size: 15 }), C(s.ppa, ww[1], { italic: true, size: 15 }),
-      C(s.S, ww[2], { size: 15 }), C(s.W, ww[3], { size: 15 }), C(s.O, ww[4], { size: 15 }), C(s.T, ww[5], { size: 15 })]));
+      C([swotP(s.S, { size: 15 })], ww[2]), C([swotP(s.W, { size: 15 })], ww[3]), C(s.O, ww[4], { size: 15 }), C(s.T, ww[5], { size: 15 })]));
   }
 }
 swp.push(T(ww, wrows));
 swp.push(heading("Organizational-Level SWOT Matrix", 2, true));
 const half = CW / 2;
-const lst = (xs, w, fill) => C(xs.map((x, i) => P(`${i + 1}. ${x}`, { size: 18, after: 60 })), w, {});
+const lst = (xs, w, fill) => C(xs.map((x, i) => { const q = swotP(`${i + 1}. ${x}`, { size: 18 }); return q; }), w, {});
 swp.push(T([half, half], [
   HR([H("STRENGTHS (internal)", half, { fill: "548235", size: 20 }), H("WEAKNESSES (internal)", half, { fill: "C55A11", size: 20 })]),
   HR([lst(D.org.S, half), lst(D.org.W, half)], { cantSplit: false }),

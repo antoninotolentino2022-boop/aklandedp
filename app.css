@@ -14,7 +14,7 @@ header .brand .credit { display: block; margin-top: 3px; font-size: 12px; opacit
 .bar { height: 8px; background: #e6e9f0; border-radius: 4px; overflow: hidden; min-width: 80px; }
 .bar i { display: block; height: 100%; background: #2f9e44; }
 .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; white-space: nowrap; }
-.badge.none { background: #f1f3f5; color: #666; } .badge.prog { background: #fff3bf; color: #7a5b00; } .badge.done { background: #d3f9d8; color: #1b6b2a; }
+.badge.none { background: #f1f3f5; color: #666; } .badge.prog { background: #fff3bf; color: #7a5b00; } .badge.done { background: #d3f9d8; color: #1b6b2a; } .badge.sub { background: #2f9e44; color: #fff; }
 table.mon { width: 100%; border-collapse: collapse; font-size: 13px; } table.mon th, table.mon td { border-bottom: 1px solid #e3e7ef; padding: 5px 6px; text-align: left; vertical-align: middle; }
 table.mon th { background: #f4f6fa; position: sticky; top: 0; } table.mon tr.clk { cursor: pointer; } table.mon tr.clk:hover { background: #f8fafc; }
 header .muted { color: #cfd8ea; }
@@ -84,3 +84,6 @@ button.big { font-size: 16px; padding: 12px 22px; } button:disabled { opacity: .
 
 .person { padding: 8px 0; border-bottom: 1px solid #eef1f6; } .person:last-child { border-bottom: 0; }
 .person b { display: block; font-size: 16px; } .person span { color: #555; }
+p.warn { background: #fff8e1; border: 1px solid #f0d58c; padding: 6px 10px; border-radius: 6px; color: #6d5200; }
+
+a.btn.big { text-decoration: none; }

@@ -1,6 +1,6 @@
 // DEDP SIP Builder – main app. Everything stays in this browser (IndexedDB) until the user downloads.
 
-const APP = { version: "1.1", gcash: { number: "0906 023 8448", qr: "gcash_qr.jpg", qrOnline: "https://antoninotolentino2022-boop.github.io/aklanpirpa/img/gcash_qr.jpg" } };
+const APP = { version: "1.2", submitUrl: "https://docs.google.com/forms/d/e/1FAIpQLSdklk-BLelKnwT5YNAxMORJGyHZaS-zb4kIfipQQFzOzy3i_Q/viewform", gcash: { number: "0906 023 8448", qr: "gcash_qr.jpg", qrOnline: "https://antoninotolentino2022-boop.github.io/aklanpirpa/img/gcash_qr.jpg" } };
 const SIP_ = "Continue (SIP 2023–2028)";
 const STATUSES = [SIP_, "Continue – modify (SIP 2023–2028)", "Stop (SIP 2023–2028)", "Continue (school initiative)", "Continue (DepEd program)", "New (proposed)"];
 const DEFAULT_NA = { o3_9: "No JDVP voucher arrangement in the SIP; confirm with the SDO.", o4_11: "PISA is a national sample assessment; no school-level target.",
@@ -429,10 +429,31 @@ function starterFor(g) {
   const main = pickPPA(role);
   return {
     stock: stock.map((x) => x.map(f)),
-    swot: { ppa: "Name of PPA: " + (main ? (state.ppas.find((p) => p.code === main) || {}).name : "(choose)"), S: f(swot[0]), W: f(swot[1]), O: f(swot[2]), T: f(swot[3]) },
+    swot: (() => { const pn = main ? ((state.ppas.find((p) => p.code === main) || {}).name || "") : "";
+      const r = typeof swotByRule === "function" ? swotByRule(key, g.items, pn) : null;
+      return { ppa: "Name of PPA: " + (main ? (state.ppas.find((p) => p.code === main) || {}).name : "(choose)"), S: r ? r.S : f(swot[0]), W: r ? r.W : f(swot[1]), O: f(swot[2]), T: f(swot[3]), est: r && r.est.length ? r.est : undefined }; })(),
     key: f(key2), imm: imm.map(f), strat: strat.map(([d, i, r]) => [f(d), f(i), pickPPA(r) || main]),
     lab: g.items.length > 1 ? "All rows of this indicator" : "", starter: true,
   };
+}
+// starter Strengths/Weaknesses saved before the SWOT rule are rewritten by the rule (text typed by the school is kept)
+function upgradeSwot() {
+  if (typeof swotByRule !== "function" || !state.narr) return 0;
+  let n = 0;
+  for (const g of narrGroups()) {
+    const id = g.items[0].id, nr = state.narr[id];
+    if (!nr || !nr.swot) continue;
+    const key = STARTER[id] ? id : STARTER_ALIAS[id] || g.items.map((i) => i.id).find((k) => STARTER[k]);
+    const st = STARTER[key]; if (!st) continue;
+    const S0 = state.school.short || "the school", f = (x) => x.replace(/\{S\}/g, S0);
+    const mc = pickPPA(st[0]), pn = mc ? ((state.ppas.find((p) => p.code === mc) || {}).name || "") : "";
+    const r = swotByRule(key, g.items, pn); if (!r) continue;
+    let ch = 0;
+    if ((!/which led to/i.test(nr.swot.S) && (!nr.swot.S || nr.swot.S === f(st[2][0]))) || /___/.test(nr.swot.S)) { nr.swot.S = r.S; ch++; }
+    if ((!/which resulted to/i.test(nr.swot.W) && (!nr.swot.W || nr.swot.W === f(st[2][1]))) || /___/.test(nr.swot.W)) { nr.swot.W = r.W; ch++; }
+    if (ch) { nr.swot.est = r.est.length ? r.est : undefined; n += ch; }
+  }
+  return n;
 }
 function fillStarters(force) {
   let n = 0;
@@ -444,7 +465,7 @@ function fillStarters(force) {
   save(); return n;
 }
 function viewNarr(m) {
-  if (!Object.keys(state.narr).length) fillStarters();
+  if (!Object.keys(state.narr).length) fillStarters(); else if (upgradeSwot()) save();
   const opts = () => [h("option", { value: "" }, "(choose a project)"), ...state.ppas.map((p) => h("option", { value: p.code }, p.name))];
   const list = h("div", {});
   let cur = null;
@@ -482,7 +503,8 @@ function narrEditor(id, g, opts) {
       h("button", { class: "x", onclick: () => { n.stock.splice(k, 1); touch(); draw(); } }, "×"))));
     box.append(h("button", { class: "tiny", onclick: () => { n.stock.push(["Continue", "", ""]); touch(); draw(); } }, "+ stock-taking row"));
     box.append(h("h4", {}, "SWOT"), h("div", { class: "grid2" }, ta(n.swot, "ppa", "Existing strategies / PPA", 1), h("span"),
-      ta(n.swot, "S", "Strengths (facts)"), ta(n.swot, "W", "Weaknesses (facts)"), ta(n.swot, "O", "Opportunities (IF …, THEN …)"), ta(n.swot, "T", "Threats (IF …, THEN …)")));
+      ...(n.swot.est ? [h("p", { class: "warn", style: "grid-column:1/-1;margin:0" }, "Estimated numbers (no data in the SIP; based on the school's size and targets) – please check: " + n.swot.est.join(", ") + ". ", h("button", { class: "tiny", onclick: () => { delete n.swot.est; save(); go("narr"); } }, "Checked"))] : []),
+      ta(n.swot, "S", "Strengths: a number + what you do well, which led to (result)"), ta(n.swot, "W", "Weaknesses: a number + what you do poorly, which resulted to (result)"), ta(n.swot, "O", "Opportunities (IF …, THEN …)"), ta(n.swot, "T", "Threats (IF …, THEN …)")));
     box.append(h("h4", {}, "Challenges and strategies"), ta(n, "key", "Key challenge – why the outcome is not yet reached", 1));
     n.imm.forEach((im, k) => {
       const st = n.strat[k] || (n.strat[k] = ["", "", ""]);
@@ -554,6 +576,7 @@ function buildText() {
   };
 }
 function toD() {
+  if (upgradeSwot()) save();
   const S = state.school, short = S.short || S.name;
   const items = struct().map((i) => ({ ...i, stock: [], swot: null, chal: null, strat: [] }));
   for (const it of items) {
