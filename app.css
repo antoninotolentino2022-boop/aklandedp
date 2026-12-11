@@ -81,3 +81,6 @@ tr.cur td { background: #eef6ff; }
 .files { margin: 8px 0 0; padding-left: 18px; } .files li { font-size: 14px; }
 button.big { font-size: 16px; padding: 12px 22px; } button:disabled { opacity: .45; cursor: default; }
 .checks li.okl { color: #2e7d32; }
+
+.person { padding: 8px 0; border-bottom: 1px solid #eef1f6; } .person:last-child { border-bottom: 0; }
+.person b { display: block; font-size: 16px; } .person span { color: #555; }

@@ -160,11 +160,11 @@ function ensureTargets() {
 }
 
 // ============================================================== tabs
-const TABS = [["quick", "Make the files"], ["start", "Schools"], ["school", "Edit: School"], ["targets", "Targets"], ["projects", "Projects"], ["narr", "Narrative"], ["fin", "Financial Plan"], ["gen", "Checks"], ["help", "Help"], ["about", "About"], ["support", "Support"]];
+const TABS = [["quick", "Make the files"], ["start", "Schools"], ["school", "Edit: School"], ["targets", "Targets"], ["projects", "Projects"], ["narr", "Narrative"], ["fin", "Financial Plan"], ["gen", "Checks"], ["help", "Help"], ["about", "About"], ["credits", "Credits"], ["support", "Support"]];
 function go(tab) {
   $$("nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   const main = $("#main"); main.innerHTML = "";
-  ({ quick: viewQuick, monitor: viewMonitor, accounts: viewAccounts, start: viewStart, school: viewSchool, targets: viewTargets, projects: viewProjects, narr: viewNarr, fin: viewFin, gen: viewGen, help: viewHelp, about: viewAbout, support: viewSupport })[tab](main);
+  ({ quick: viewQuick, monitor: viewMonitor, accounts: viewAccounts, credits: viewCredits, start: viewStart, school: viewSchool, targets: viewTargets, projects: viewProjects, narr: viewNarr, fin: viewFin, gen: viewGen, help: viewHelp, about: viewAbout, support: viewSupport })[tab](main);
   window.scrollTo(0, 0);
 }
 
@@ -685,6 +685,18 @@ function viewAbout(m) {
   m.innerHTML = `<h2>About</h2><div class="card"><h3>DEDP SIP Builder</h3><p>Version ${APP.version}. A tool for schools of the Schools Division of Aklan to prepare their DEDP-aligned School Improvement Plan 2026–2028 for the REDP midterm review.</p>
   <h3>Credits</h3><p><b>Designed and developed by:</b> Mr. Antoniño F. Tolentino, Head Teacher I, Camanci Sur Elementary School, District of Numancia.</p>
   <p>Built with docx, ExcelJS and JSZip (open-source libraries). Format follows the Division's QBEDP, REDP and DEDP alignment workshop templates.</p></div>`;
+}
+function viewCredits(m) {
+  const P = (n, r) => `<div class="person"><b>${n}</b><span>${r}</span></div>`;
+  m.innerHTML = `<h2>Credits</h2>
+  <div class="card"><h3>With gratitude to</h3>
+    ${P("Feliciano C. Buenafe Jr., CESO V", "Schools Division Superintendent")}
+    ${P("Luz U. Banson, EdD, CESO VI", "Assistant Schools Division Superintendent")}
+    ${P("Dr. Mikko Jan D. Lopez", "Senior Education Program Specialist, Planning and Research")}
+    ${P("Joyce M. Toriaga, PhD", "Public Schools District Supervisor, District of Numancia")}
+    ${P("The School Heads and Teachers of the District of Numancia", "for testing the app and sharing their School Improvement Plans")}</div>
+  <div class="card"><h3>Designed and developed by</h3>
+    ${P("Mr. Antoniño F. Tolentino", "Head Teacher I, Camanci Sur Elementary School · District ICT Coordinator, District of Numancia")}</div>`;
 }
 function viewSupport(m) {
   const g = APP.gcash;
