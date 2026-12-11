@@ -1,6 +1,6 @@
 // DEDP SIP Builder – main app. Everything stays in this browser (IndexedDB) until the user downloads.
 
-const APP = { version: "1.0", gcash: { number: "", qr: "" } }; // fill in to show the GCash block on the Support page
+const APP = { version: "1.1", gcash: { number: "0906 023 8448", qr: "gcash_qr.jpg", qrOnline: "https://antoninotolentino2022-boop.github.io/aklanpirpa/img/gcash_qr.jpg" } };
 const SIP_ = "Continue (SIP 2023–2028)";
 const STATUSES = [SIP_, "Continue – modify (SIP 2023–2028)", "Stop (SIP 2023–2028)", "Continue (school initiative)", "Continue (DepEd program)", "New (proposed)"];
 const DEFAULT_NA = { o3_9: "No JDVP voucher arrangement in the SIP; confirm with the SDO.", o4_11: "PISA is a national sample assessment; no school-level target.",
@@ -164,7 +164,7 @@ const TABS = [["quick", "Make the files"], ["start", "Schools"], ["school", "Edi
 function go(tab) {
   $$("nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   const main = $("#main"); main.innerHTML = "";
-  ({ quick: viewQuick, accounts: viewAccounts, start: viewStart, school: viewSchool, targets: viewTargets, projects: viewProjects, narr: viewNarr, fin: viewFin, gen: viewGen, help: viewHelp, about: viewAbout, support: viewSupport })[tab](main);
+  ({ quick: viewQuick, monitor: viewMonitor, accounts: viewAccounts, start: viewStart, school: viewSchool, targets: viewTargets, projects: viewProjects, narr: viewNarr, fin: viewFin, gen: viewGen, help: viewHelp, about: viewAbout, support: viewSupport })[tab](main);
   window.scrollTo(0, 0);
 }
 
@@ -645,6 +645,7 @@ async function generate(which) {
       download(await z.generateAsync({ type: "blob" }), `${(state.school.short || "School").replace(/[^\p{L}\p{N} ._-]/gu, "")} - DEDP SIP files.zip`);
     } else for (const [n, b] of Object.entries(out)) download(b, n);
     window.__lastOutputs = out;
+    if (which === "all") { state.made = new Date().toISOString(); state.madeBy = (typeof CLOUD !== "undefined" && CLOUD.user) ? (CLOUD.user.name || CLOUD.user.username) : ""; save(); }
     st.textContent = "Done. Check your Downloads folder.";
   } catch (e) { console.error(e); st.textContent = "Something went wrong: " + e.message; }
 }
@@ -686,8 +687,17 @@ function viewAbout(m) {
   <p>Built with docx, ExcelJS and JSZip (open-source libraries). Format follows the Division's QBEDP, REDP and DEDP alignment workshop templates.</p></div>`;
 }
 function viewSupport(m) {
-  m.innerHTML = `<h2>Support</h2><div class="card"><p>For questions or problems, contact the developer through your District ICT Coordinator.</p>
-  ${APP.gcash.number ? `<div class="gcash"><div class="heart">♥</div><p>If this app helped you, you may support the creation of more apps like it.</p><p><b>GCash: ${esc(APP.gcash.number)}</b></p>${APP.gcash.qr ? `<img src="${APP.gcash.qr}" style="width:200px">` : ""}<p class="big">Thank you!</p></div>` : ""}</div>`;
+  const g = APP.gcash;
+  m.innerHTML = `<h2>Support</h2>
+  <div class="card"><h3>Questions and problems</h3>
+    <p><b>The app (system questions and problems):</b> Antoniño F. Tolentino, Head Teacher I, Camanci Sur Elementary School · 114919@deped.gov.ph · 0906 023 8448</p>
+    <p><b>SIP and DEDP concerns (Division Office):</b> Dr. Mikko Jan D. Lopez, Senior Education Program Specialist, Planning and Research</p>
+    <p><b>Forgotten password:</b> the Division Office (Planning and Research) or the app administrator can give a new one from Accounts.</p></div>
+  <div class="card gcash"><div class="heart">♥</div>
+    <p>If you find this app helpful, please support the creation of more apps like this.</p>
+    <p class="big"><b>GCash: ${esc(g.number)}</b></p>
+    <img src="${g.qr}" alt="GCash QR code" style="width:240px;max-width:80%" onerror="if(!this.dataset.f){this.dataset.f=1;this.src='${g.qrOnline}'}else{this.remove()}">
+    <p class="big">Thank you!</p></div>`;
 }
 
 // ============================================================== boot
@@ -705,7 +715,7 @@ async function boot() {
   } catch (e) { state = blankState(); }
   ensureTargets();
   await cloudBoot();
-  if (cloudOn() && CLOUD.user.role === "admin") nav.append(h("button", { "data-tab": "accounts", onclick: () => go("accounts") }, "Accounts"));
+  if (cloudOn() && CLOUD.user.role === "admin") { nav.append(h("button", { "data-tab": "monitor", onclick: () => go("monitor") }, "Monitoring")); nav.append(h("button", { "data-tab": "accounts", onclick: () => go("accounts") }, "Accounts")); }
   go("quick");
 }
 window.addEventListener("DOMContentLoaded", boot);

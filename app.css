@@ -4,6 +4,19 @@ body { margin: 0; font: 15px/1.45 "Segoe UI", system-ui, sans-serif; background:
 header { display: flex; justify-content: space-between; align-items: center; padding: 12px 22px; background: var(--c); color: #fff; }
 header .brand b { font-size: 20px; margin-right: 12px; }
 header .brand span { opacity: .8; }
+header .brand .credit { display: block; margin-top: 3px; font-size: 12px; opacity: .85; font-style: italic; letter-spacing: .2px; }
+.gcash { text-align: center; }
+.gcash .heart { font-size: 46px; color: #d6336c; line-height: 1; }
+.mon-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.mon-cards .k { background: #fff; border: 1px solid #dde3ee; border-radius: 10px; padding: 12px; text-align: center; cursor: pointer; }
+.mon-cards .k b { display: block; font-size: 28px; }
+.mon-cards .k.sel { outline: 3px solid var(--c); }
+.bar { height: 8px; background: #e6e9f0; border-radius: 4px; overflow: hidden; min-width: 80px; }
+.bar i { display: block; height: 100%; background: #2f9e44; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; white-space: nowrap; }
+.badge.none { background: #f1f3f5; color: #666; } .badge.prog { background: #fff3bf; color: #7a5b00; } .badge.done { background: #d3f9d8; color: #1b6b2a; }
+table.mon { width: 100%; border-collapse: collapse; font-size: 13px; } table.mon th, table.mon td { border-bottom: 1px solid #e3e7ef; padding: 5px 6px; text-align: left; vertical-align: middle; }
+table.mon th { background: #f4f6fa; position: sticky; top: 0; } table.mon tr.clk { cursor: pointer; } table.mon tr.clk:hover { background: #f8fafc; }
 header .muted { color: #cfd8ea; }
 nav { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 18px; background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
 nav button { background: none; color: #33415c; border: 1px solid transparent; padding: 7px 12px; border-radius: 6px; cursor: pointer; font-size: 14px; }

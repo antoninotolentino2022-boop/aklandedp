@@ -85,7 +85,7 @@ function cloudSaveSoon() {
   CLOUD.timer = setTimeout(async () => {
     const school = CUR.slice(2);
     if (CLOUD.user.role === "school") state.school.id = CLOUD.user.school;
-    try { await api("save", { school, name: state.school.short || state.school.name, data: JSON.stringify(state) }); CLOUD.status = "saved to cloud " + new Date().toLocaleTimeString(); }
+    try { await api("save", { school, name: state.school.short || state.school.name, data: JSON.stringify(state), meta: typeof progressMeta === "function" ? progressMeta() : null }); if (typeof MON !== "undefined") MON.at = 0; CLOUD.status = "saved to cloud " + new Date().toLocaleTimeString(); }
     catch (e) { CLOUD.status = "NOT saved to cloud: " + e.message; }
     const el = $("#saved"); if (el) el.textContent = `${INDEX[CUR]} – ${CLOUD.status}`;
   }, 4000);

@@ -33,7 +33,7 @@ function setup() {
   let a = ss.getSheetByName("Accounts");
   if (!a) { a = ss.insertSheet("Accounts"); a.appendRow(["Username", "Password hash", "Role", "School ID", "School name", "Active", "Created", "Last login"]); a.setFrozenRows(1); }
   let d = ss.getSheetByName("Drafts");
-  if (!d) { d = ss.insertSheet("Drafts"); d.appendRow(["School ID", "School name", "Drive file ID", "Updated", "Updated by", "Size (KB)"]); d.setFrozenRows(1); }
+  if (!d) { d = ss.insertSheet("Drafts"); d.appendRow(["School ID", "School name", "Drive file ID", "Updated", "Updated by", "Size (KB)", "Progress"]); d.setFrozenRows(1); }
   const props = PropertiesService.getScriptProperties();
   if (!props.getProperty(SALT_KEY)) props.setProperty(SALT_KEY, Utilities.getUuid());
   folder_();
@@ -58,7 +58,7 @@ function doPost(e) {
     switch (q.action) {
       case "list": return out_({ ok: true, schools: listDrafts_(isAdmin ? null : u.school) });
       case "load": if (!allowed(q.school)) return deny_(); return out_({ ok: true, data: loadDraft_(q.school) });
-      case "save": if (!allowed(q.school)) return deny_(); return out_(saveDraft_(q.school, q.name, q.data, u.username));
+      case "save": if (!allowed(q.school)) return deny_(); return out_(saveDraft_(q.school, q.name, q.data, u.username, q.meta));
       case "password": return out_(changePw_(u.username, q.old, q.new));
       case "accounts": if (!isAdmin) return deny_(); return out_({ ok: true, accounts: accounts_() });
       case "addAccounts": if (!isAdmin) return deny_(); return out_(addAccounts_(q.rows));
@@ -140,26 +140,34 @@ function listDrafts_(onlySchool) {
   const accts = accounts_().filter((a) => a.role === "school" && (!onlySchool || a.school === String(onlySchool)));
   const v = sheet_("Drafts").getDataRange().getValues().slice(1);
   const byId = {}; v.forEach((r) => (byId[String(r[0])] = r));
-  const out = accts.map((a) => { const r = byId[a.school]; return { school: a.school, name: (r && r[1]) || a.name, updated: r && r[3] ? new Date(r[3]).toISOString() : "", by: r ? r[4] : "" }; });
-  v.forEach((r) => { if (!out.some((o) => o.school === String(r[0])) && (!onlySchool || String(r[0]) === String(onlySchool))) out.push({ school: String(r[0]), name: r[1], updated: r[3] ? new Date(r[3]).toISOString() : "", by: r[4] }); });
+  const meta = (r) => { try { return r && r[6] ? JSON.parse(r[6]) : null; } catch (e) { return null; } };
+  const out = accts.map((a) => { const r = byId[a.school]; return { school: a.school, name: (r && r[1]) || a.name, updated: r && r[3] ? new Date(r[3]).toISOString() : "", by: r ? r[4] : "", meta: meta(r), last: a.last }; });
+  v.forEach((r) => { if (!out.some((o) => o.school === String(r[0])) && (!onlySchool || String(r[0]) === String(onlySchool))) out.push({ school: String(r[0]), name: r[1], updated: r[3] ? new Date(r[3]).toISOString() : "", by: r[4], meta: meta(r) }); });
   return out;
 }
 function loadDraft_(school) {
   const d = draftRow_(school); if (!d || !d.file) return null;
   return DriveApp.getFileById(d.file).getBlob().getDataAsString();
 }
-function saveDraft_(school, name, data, by) {
+function saveDraft_(school, name, data, by, meta) {
   if (!school) return { ok: false, error: "No School ID in the draft. Fill in the School ID first." };
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     const sh = sheet_("Drafts"), d = draftRow_(school);
+    if (sh.getRange(1, 7).getValue() !== "Progress") sh.getRange(1, 7).setValue("Progress");
     let fileId = d && d.file;
     if (fileId) DriveApp.getFileById(fileId).setContent(data);
     else fileId = folder_().createFile(`${school} - ${name || "school"}.json`, data, "application/json").getId();
-    const row = [school, name || "", fileId, new Date(), by, Math.round(data.length / 1024)];
-    if (d) sh.getRange(d.row, 1, 1, 6).setValues([row]); else sh.appendRow(row);
+    const row = [school, name || "", fileId, new Date(), by, Math.round(data.length / 1024), meta ? JSON.stringify(meta) : ""];
+    if (d) sh.getRange(d.row, 1, 1, 7).setValues([row]); else sh.appendRow(row);
     return { ok: true, updated: new Date().toISOString() };
   } finally { lock.releaseLock(); }
 }
 function deny_() { return out_({ ok: false, error: "Not allowed for this account." }); }
 function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+// One-time: Division Office account for the SEPS in charge of the SIP (administrator: monitoring, upload and generate for any school).
+function addMikkoLopez() {
+  const r = addAccounts_([{ school: "DIVISION", username: "mikko.lopez", name: "Dr. Mikko Jan D. Lopez, SEPS – Planning and Research", role: "admin" }]);
+  Logger.log("DIVISION ACCOUNT  " + r.made.map((m) => "username: " + m.username + "   password: " + (m.password || "(" + m.note + ")")).join(" | "));
+}
