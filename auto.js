@@ -71,8 +71,16 @@ function finRowsFromGrid(grid, level) {
 // AIP workbook: header with project/activity and money columns
 function aipFromGrid(grid) {
   const out = [];
-  for (let r = 0; r < Math.min(grid.length, 15); r++) {
-    const row = grid[r].map((c) => String(c ?? ""));
+  for (let r0 = 0; r0 < Math.min(grid.length, 15); r0++) {
+    // the header may be one row, or two rows (e.g. "Project" above, "MOOE | SEF" below) when merged cells were not kept
+    let row = grid[r0].map((c) => String(c ?? "")), r = r0;
+    const has = (rw) => rw.findIndex((c) => /program|project|ppa/i.test(c)) >= 0 && rw.findIndex((c) => /mooe|amount|cost|budget|total/i.test(c)) >= 0;
+    if (!has(row) && grid[r0 + 1]) {
+      let carry = "";
+      const top = row.map((c) => (c ? (carry = c) : carry));   // a merged top cell covers the cells to its right
+      const two = grid[r0 + 1].map((c, j) => ((row[j] || "") + " " + String(c ?? "")).trim() || (String(c ?? "") ? top[j] + " " + c : ""));
+      if (has(two)) { row = two; r = r0 + 1; }
+    }
     const proj = row.findIndex((c) => /program|project|ppa/i.test(c));
     const money = row.findIndex((c) => /mooe|amount|cost|budget|total/i.test(c));
     if (proj < 0 || money < 0) continue;
@@ -215,11 +223,13 @@ async function analyzeUploads(files, log) {
   if (typeof CLOUD !== "undefined" && CLOUD.user && CLOUD.user.role === "school") state.school.id = CLOUD.user.school;
   let docs = 0, finRows = [], aip = [], images = [];
   for (const f of files) {
-    if (/\.(docx|pdf)$/i.test(f.name)) {
+    const kind = await sniffFile(f);   // the real type, from the file's contents (any Word, Excel or PDF version)
+    if (["docx", "doc", "odt", "rtf", "html", "pdf"].includes(kind)) {
       log(`Reading ${f.name}…`);
       let r;
-      try { r = /\.pdf$/i.test(f.name) ? await readSipPdf(f, log) : await readSipDocx(f); }
-      catch (e) { rep.notes.push(`${f.name}: could not be opened (${e.message || e}). If it is password-protected or damaged, save it again as PDF or Word.`); continue; }
+      try { r = await readSipAny(f, kind, log); }
+      catch (e) { rep.notes.push(`${f.name}: could not be opened (${e.message || e}). If it is password-protected or damaged, open it in Word and save it again.`); continue; }
+      if (r.noPictures) rep.notes.push(`${f.name}: old Word (.doc) file – text and tables read; its pictures (seal, cover photo) are not. Add the school logo in step 1, or save the SIP as .docx to use its pictures.`);
       if (r.scanned) { rep.notes.push(`${f.name}: this PDF is a scan (pictures of pages), so its text cannot be read. Upload the Word file or a PDF saved from Word.`); images = images.concat(r.images); continue; }
       if (r.pages) rep.found.push(`${f.name}: ${r.pages} PDF pages read.`);
       docs++;
@@ -234,19 +244,21 @@ async function analyzeUploads(files, log) {
       const sw = swotFromTables(r.tables); for (const k of "SWOT") if (!state.org[k].length) state.org[k] = sw[k];
       for (const t of r.tables) finRows = finRows.concat(finRowsFromGrid(t, ""));
       if (!state.school.motto) { const m = r.text.match(/(?:motto|tagline)\s*[:\-–]\s*([^\n]{6,90})/i); if (m) state.school.motto = m[1].trim(); }
-    } else if (/\.xlsx$/i.test(f.name)) {
+    } else if (kind === "excel") {
       log(`Reading ${f.name}…`);
-      for (const sh of await gridsFromXlsx(f)) {
+      let sheets = [];
+      try { sheets = await gridsFromAny(f); } catch (e) { rep.notes.push(`${f.name}: could not be opened (${e.message || e}). Open it in Excel and save it again.`); continue; }
+      for (const sh of sheets) {
         const fr = finRowsFromGrid(sh.grid, "");
         if (fr.length) { finRows = finRows.concat(fr); continue; }
         const a = aipFromGrid(sh.grid);
         if (a.length) { aip = aip.concat(a); const y = (sh.title + " " + f.name).match(YEAR); if (y) state.aipYear = y[1]; }
       }
-    } else if (/\.(png|jpe?g)$/i.test(f.name)) {
+    } else if (kind === "image") {
       images.push({ name: f.name, src: await fileToDataUrl(f), inHeader: /logo|seal/i.test(f.name), size: f.size, order: /logo|seal/i.test(f.name) ? -1 : 0 });
-    } else rep.notes.push(`${f.name}: this file type cannot be read here. Save it as PDF, Word (.docx) or Excel (.xlsx).`);
+    } else rep.notes.push(`${f.name}: not a Word, Excel, PDF or picture file, so it was skipped.`);
   }
-  if (!docs) rep.missing.push("No readable SIP file (Word .docx or PDF) was uploaded – the targets and projects come from it.");
+  if (!docs) rep.missing.push("No readable SIP file (Word or PDF) was uploaded – the targets and projects come from it.");
   SIPIMG = images;
 
   // profile
@@ -358,7 +370,7 @@ async function themeFromSealQuiet() {
 
 // ---------------------------------------------------------------- the page
 function viewQuick(m) {
-  const fileIn = h("input", { type: "file", multiple: true, accept: ".docx,.pdf,.xlsx,.png,.jpg,.jpeg", hidden: true, onchange: (e) => addFiles(e.target.files) });
+  const fileIn = h("input", { type: "file", multiple: true, hidden: true, onchange: (e) => addFiles(e.target.files) });
   const list = h("ul", { class: "files" });
   const drawList = () => { list.innerHTML = ""; UPLOADS.forEach((f, k) => list.append(h("li", {}, f.name, h("button", { class: "x", onclick: () => { UPLOADS.splice(k, 1); drawList(); } }, "×")))); };
   const addFiles = (fs) => { for (const f of fs) if (!UPLOADS.some((u) => u.name === f.name)) UPLOADS.push(f); drawList(); };
@@ -366,7 +378,7 @@ function viewQuick(m) {
     ondragover: (e) => { e.preventDefault(); drop.classList.add("over"); }, ondragleave: () => drop.classList.remove("over"),
     ondrop: (e) => { e.preventDefault(); drop.classList.remove("over"); addFiles(e.dataTransfer.files); } },
     h("b", {}, "Drop the school's files here, or click to choose"),
-    h("div", { class: "muted" }, "SIP 2023–2028 (Word .docx or PDF) • AIP or financial plan (Excel .xlsx) • optional: school logo (.png/.jpg)"));
+    h("div", { class: "muted" }, "SIP 2023–2028 (any Word file or PDF) • AIP or financial plan (any Excel file) • optional: school logo (picture)"));
   const logEl = h("p", { class: "muted" });
   const repEl = h("div", {});
   const showReport = (rep) => {

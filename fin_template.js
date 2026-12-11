@@ -87,7 +87,12 @@ function cellVal(c) {
 
 async function readFinWorkbook(file) {
   const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(await file.arrayBuffer());
+  const buf = await file.arrayBuffer();
+  try { await wb.xlsx.load(buf); }
+  catch (e) {   // saved as .xls, .ods or another Excel version: convert first
+    const X = await sheetLib();
+    await wb.xlsx.load(X.write(X.read(new Uint8Array(buf), { type: "array" }), { type: "array", bookType: "xlsx" }));
+  }
   const ws = wb.getWorksheet("Financial Plan");
   if (!ws) throw new Error("The file has no sheet named 'Financial Plan'. Download the template from the app and fill it in.");
   const rows = [];
