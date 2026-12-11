@@ -399,7 +399,7 @@ function viewQuick(m) {
   const btnA = h("button", { class: "big", onclick: analyze }, "Read and analyze");
   const btnC = h("button", { class: "big", disabled: !state.school.name && !REPORT, onclick: () => generate("all") }, "Create the 3 files");
   m.append(
-    h("h2", {}, "Make the DEDP SIP files: upload, read, create, submit"),
+    h("h2", {}, "Make the DEDP SIP files: upload, read, create, submit, Book 3"),
     h("div", { class: "card step" }, h("div", { class: "num" }, "1"), h("div", {}, h("h3", {}, "Upload"), drop, fileIn, list)),
     h("div", { class: "card step" }, h("div", { class: "num" }, "2"), h("div", {}, h("h3", {}, "Read and analyze"),
       h("p", { class: "muted" }, "The app reads the SIP's KPI tables, projects, planning team, SWOT, pictures and the financial plan or AIP, and writes the plan. Nothing is sent anywhere."),
@@ -410,7 +410,7 @@ function viewQuick(m) {
         h("button", { class: "ghost", onclick: () => generate("docx") }, "Word only"), h("button", { class: "ghost", onclick: () => generate("xlsx") }, "Excel only"), h("button", { class: "ghost", onclick: () => generate("swot") }, "SWOT only")),
       h("p", { id: "gen-status", class: "muted" }),
       h("p", { class: "muted" }, "Optional: check or change anything in the Edit tabs above (School, Targets, Projects, Narrative, Financial Plan) before creating."))),
-    submitCard());
+    submitCard(), book3Card());
   if (REPORT) showReport(REPORT);
   drawList();
 }
@@ -429,4 +429,18 @@ function submitCard() {
         save(); go("quick"); toast("Marked as submitted.");
       } }, done ? "Mark submitted again" : "I have submitted")),
     stat));
+}
+
+// Step 5: SIP Book 3, after Book 2 is submitted to the Division Office
+function book3Card() {
+  const admin = typeof CLOUD !== "undefined" && cloudOn() && CLOUD.user.role === "admin";
+  const ready = !!state.submitted || admin;
+  const yrs = h("input", { value: state.school.book3_years || "2026–2028", style: "width:120px", onchange: (e) => { state.school.book3_years = e.target.value.trim() || "2026–2028"; save(); } });
+  return h("div", { class: "card step" + (ready ? "" : " off") }, h("div", { class: "num" }, "5"), h("div", {}, h("h3", {}, "SIP Book 3"),
+    h("p", { class: "muted" }, "The full School Improvement Plan in the Division's Book 3 format (A4, Bookman Old Style 11): cover, acknowledgement, table of contents, DepEd VMV, executive summary, school's current situation, improvement plan, financial plan, SMEA, risk management plan and appendices – written from the same data as Book 2."),
+    ready ? "" : h("p", { class: "warn" }, "Available after Book 2 is submitted to the Division Office (step 4)."),
+    h("div", { class: "row" }, h("label", {}, "Plan years on the cover ", yrs),
+      h("button", { class: "big", disabled: !ready, onclick: () => generateBook3() }, "Create Book 3 (Word)")),
+    h("p", { id: "b3-status", class: "muted" }),
+    h("p", { class: "muted" }, "Open it in Word and check the text; the table of contents fills in when Word asks to update fields.")));
 }

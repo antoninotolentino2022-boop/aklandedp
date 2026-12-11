@@ -87,3 +87,6 @@ button.big { font-size: 16px; padding: 12px 22px; } button:disabled { opacity: .
 p.warn { background: #fff8e1; border: 1px solid #f0d58c; padding: 6px 10px; border-radius: 6px; color: #6d5200; }
 
 a.btn.big { text-decoration: none; }
+
+.card.step.off { opacity: .6; }
+span.warn { color: #8a6d00; }

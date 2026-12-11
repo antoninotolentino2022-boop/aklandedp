@@ -673,6 +673,16 @@ async function generate(which) {
     st.textContent = "Done. Check your Downloads folder.";
   } catch (e) { console.error(e); st.textContent = "Something went wrong: " + e.message; }
 }
+// SIP Book 3 (Division format), made from the same data after Book 2 is submitted
+async function generateBook3() {
+  const st = $("#b3-status"); if (st) st.textContent = "Building Book 3… please wait.";
+  try {
+    const { blob, est } = await buildBook3(toD(), await collectImages(), { years: state.school.book3_years || "2026–2028", hasSeal: !!state.images.seal });
+    download(blob, `${(state.school.short || "School").replace(/[^\p{L}\p{N} ._-]/gu, "")} - SIP Book 3 ${(state.school.book3_years || "2026–2028").replace("–", "-")}.docx`);
+    state.book3 = new Date().toISOString(); save();
+    if (st) st.innerHTML = `Done. Check your Downloads folder.${est.length ? `<br><span class="warn">Estimated (no data in the files; based on the school's size and targets) – please check in Word: ${est.join(", ")}.</span>` : ""}`;
+  } catch (e) { console.error(e); if (st) st.textContent = "Something went wrong: " + e.message; }
+}
 function viewGen(m) {
   const msgs = checks();
   ensureTargets();
