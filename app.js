@@ -1,6 +1,6 @@
 // DEDP SIP Builder – main app. Everything stays in this browser (IndexedDB) until the user downloads.
 
-const APP = { version: "1.2", submitUrl: "https://docs.google.com/forms/d/e/1FAIpQLSdklk-BLelKnwT5YNAxMORJGyHZaS-zb4kIfipQQFzOzy3i_Q/viewform", gcash: { number: "0906 023 8448", qr: "gcash_qr.jpg", qrOnline: "https://antoninotolentino2022-boop.github.io/aklanpirpa/img/gcash_qr.jpg" } };
+const APP = { version: "1.2", submitUrl: "https://forms.gle/HACLPniWtSM4o9QBA", gcash: { number: "0906 023 8448", qr: "gcash_qr.jpg", qrOnline: "https://antoninotolentino2022-boop.github.io/aklanpirpa/img/gcash_qr.jpg" } };
 const SIP_ = "Continue (SIP 2023–2028)";
 const STATUSES = [SIP_, "Continue – modify (SIP 2023–2028)", "Stop (SIP 2023–2028)", "Continue (school initiative)", "Continue (DepEd program)", "New (proposed)"];
 const DEFAULT_NA = { o3_9: "No JDVP voucher arrangement in the SIP; confirm with the SDO.", o4_11: "PISA is a national sample assessment; no school-level target.",
