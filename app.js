@@ -585,7 +585,7 @@ function toD() {
     if (g.src === "SIP") {
       const t = g.t.map((x) => _p(x));
       const t28 = g.t[2];
-      it.dash = { base: _p(g.base || "NDA"), rev: t, orig: t.map((x) => [...x]), why: ["", "", ""], rem: `From ${short} SIP ${S.sip_period}${g.note ? ", " + g.note : ""}`, bc2: _p(g.bc2 || t28), bc3: _p(g.bc3 || t28), src: "SIP" };
+      it.dash = { base: _p(g.base || "NDA"), rev: t, orig: g.orig ? g.orig.map((x) => _p(x || "NDA")) : t.map((x) => [...x]), why: ["", "", ""], rem: `From ${short} SIP ${S.sip_period}${g.note ? ", " + g.note : ""}`, bc2: _p(g.bc2 || t28), bc3: _p(g.bc3 || t28), src: "SIP" };
     } else if (g.src === "NEW") {
       it.dash = { base: _p(g.base || "NDA"), rev: g.t.map((x) => _p(x)), orig: [["", "NDA"], ["", "NDA"], ["", "NDA"]], why: ["New indicator", "New indicator", "New indicator"],
         rem: g.note || `New DEDP indicator; targets set by the ${short} Planning Team.`, bc2: _p(g.bc2), bc3: _p(g.bc3), src: "NEW" };

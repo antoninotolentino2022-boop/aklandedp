@@ -67,8 +67,7 @@ const label = (it) => `${it.title}${it.level ? " – " + it.level : ""}`;
 const groupsOf = (items) => { const out = []; for (const i of items) { const k = `${i.no}|${i.title}|${i.outcome}`; if (out.length && out[out.length - 1].k === k) out[out.length - 1].items.push(i); else out.push({ k, no: i.no, title: i.title, outcome: i.outcome, items: [i] }); } return out; };
 const enrolNow = (() => { const t = D.trend.filter((r) => num(r[1])); const r = t.find((x) => /2025/.test(x[0])) || t[t.length - 1]; return r ? num(r[1]) : null; })();
 const teachers = num(S.teachers) || (D.personnel.find((p) => /teacher/i.test(p[0])) ? num(D.personnel.filter((p) => /teacher/i.test(p[0])).reduce((a, p) => a + (num(p[1]) || 0), 0)) : null);
-const T_ = teachers || Math.max(3, Math.round((enrolNow || 300) / 30)); if (!teachers) est.push(`number of teachers (${T_})`);
-const L_ = enrolNow || T_ * 30; if (!enrolNow) est.push(`enrolment (${L_})`);
+const T_ = teachers, L_ = enrolNow;   // from the Book 2 profile only; never estimated
 const levels = S.levels_text || (D.facts.find((f) => /level|offer|curricul/i.test(f[0])) || [])[1] || (state.levels === "K6" ? "Kindergarten to Grade 6" : state.levels === "K10" ? "Kindergarten to Grade 10" : state.levels === "SEC" ? "Junior and Senior High School" : "Kindergarten to Grade 12");
 const fact = (re) => (D.facts.find((f) => re.test(f[0])) || [])[1] || "";
 const pct = (x) => (x == null ? "" : Math.round(x) + "%");
@@ -161,7 +160,7 @@ const ppaTop = D.ppas.slice(0, 6).map((p) => p.name + (p.acr ? ` (${p.acr})` : "
 const exec = [
   H1("II. Executive Summary"),
   H3("Where are we now?"),
-  P(`${S.name} is a public school in ${S.address || "the Division of Aklan"}${S.district ? ", " + S.district : ""}, offering ${levels}. In SY 2025–2026 it serves about ${fmt(L_)} learners with ${fmt(T_)} teachers. ${strongest.length ? "Its strengths include the " + strongest.map(say).join("; the ") + "." : "The school has kept steady results in access and in the protection of learners."} ${weakest.length ? "Gaps remain in the " + weakest.map(say).join("; the ") + "." : ""}`),
+  P(`${S.name} is a public school in ${S.address || "the Division of Aklan"}${S.district ? ", " + S.district : ""}, offering ${levels}. ${L_ ? `In SY 2025–2026 it serves ${fmt(L_)} learners${T_ ? ` with ${fmt(T_)} teachers` : ""}. ` : T_ ? `It has ${fmt(T_)} teachers. ` : ""}${strongest.length ? "Its strengths include the " + strongest.map(say).join("; the ") + "." : "The school has kept steady results in access and in the protection of learners."} ${weakest.length ? "Gaps remain in the " + weakest.map(say).join("; the ") + "." : ""}`),
   H3("Where do we want to go?"),
   P(`By 2028 the school aims to reach the targets set in this plan under the five outcomes of the Division Education Development Plan: high-performing teachers; learners whose physical and mental well-being is protected; an efficient and supportive governance structure; high quality of education; and empowered and employable learners. ${live.length} key performance indicators carry yearly targets from 2026 to 2028.`),
   H3("What challenges are we facing?"),
@@ -172,127 +171,126 @@ const exec = [
   P(`By the end of ${YEARS.split("–").pop()}, ${short} expects more learners reading and performing at grade level, fewer learners leaving school, safer and healthier learners, teachers who keep growing professionally, and a school that manages its resources openly with strong support from parents and the community.`),
 ];
 
-// ================================================================ III. SCHOOL'S CURRENT SITUATION
-const tblKpi = (items, w = CWP) => {
-  const ws = [Math.round(w * 0.52), Math.round(w * 0.16), Math.round(w * 0.16)]; ws.push(w - sumw(ws));
-  const rows = [HR([H("Indicator", ws[0]), H("Baseline\nSY 2025–2026", ws[1]), H("Target\n2028", ws[2]), H("Status", ws[3])], { header: true })];
-  for (const it of items) {
-    const b = num(it.dash.base[1]), t = num(it.dash.rev[2][1]);
-    const status = b == null ? "No baseline data" : t == null ? "" : b >= t ? "Target already met" : /%/.test(it.dash.base[1]) && b >= 75 ? "Near target" : "Needs improvement";
-    rows.push(HR([C(label(it), ws[0], { size: 17 }), C(val(it.dash.base), ws[1], { size: 17, align: AlignmentType.CENTER }), C(tgt28(it), ws[2], { size: 17, align: AlignmentType.CENTER }),
-      C(status, ws[3], { size: 16, fill: status === "Needs improvement" ? "FBE4D5" : status === "Target already met" ? "E2EFDA" : undefined })]));
-  }
-  return T(ws, rows);
-};
+// ================================================================ III. SCHOOL'S CURRENT SITUATION (narrative, from the Book 2 data)
+// Everything here comes from the Book 2 dashboard and workbook data (D): profile, enrolment, personnel, every indicator's
+// baseline / original / revised targets / remarks / Basecamp 2–3, stock-taking, SWOT, challenges, strategies and the financial plan.
+// No tables and no estimated figures: where Book 2 has no data the text says NDA (No Data Available).
 const simple = (head, rows, ws) => T(ws, [HR(head.map((h, k) => H(h, ws[k])), { header: true }), ...rows.map((r) => HR(r.map((c, k) => C(String(c ?? ""), ws[k], { size: 17, align: k ? AlignmentType.CENTER : AlignmentType.LEFT }))))]);
 const caption = (t) => P(t, { size: 18, italic: true, color: GREY, align: AlignmentType.LEFT, before: 60, after: 200 });
+const STARTERS = /^(The|A|An|In|On|At|As|By|For|From|Each|All|Every|Some|Most|Many|Only|There|This|These|Those|That|Its|It|Our|Their|If|When|Based|Not|No|Lack|Limited|Few|Low|High|More|Less|Parents|Learners|Teachers|Supportive|Availability|With|Without|Some|Set|Keep|Hold|Use|Give|Provide|Conduct|Train|Strengthen|Improve|Increase|Reduce)$/;
+const lc = (s) => String(s || "").replace(/^([A-Z][a-z]+)(\s+(\S+))?/, (m, w, rest, nxt) => (STARTERS.test(w) || (nxt && /^[a-z0-9%]/.test(nxt)) ? w.toLowerCase() : w) + (rest || ""));
+const stripDot = (s) => String(s || "").trim().replace(/[.;]+$/, "");
+const andList = (a) => (a.length <= 1 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]);
+const isNDA = (v) => !v || /^(NDA|N\/?A|—|-)$/i.test(String(v).trim());
+const pv = (pair) => { if (!pair) return ""; const [c, v] = pair; if (isNDA(v)) return "NDA"; return c && String(c) !== String(v) ? `${v} (${c})` : `${v}`; };
+const yearsTxt = (arr) => { const v = arr.map(pv); if (v.every((x) => x === "NDA")) return null; return `${v[0]} in 2026, ${v[1]} in 2027 and ${v[2]} in 2028`; };
+const endDot = (s) => { s = String(s || "").trim(); return !s ? "" : /[.!?]$/.test(s) ? s : s + "."; };
+const ifthen = (s) => String(s || "").replace(/\bIF\b/g, "if").replace(/\bTHEN\b/g, "then").replace(/\s+/g, " ").trim();
+const splitItems = (arr) => { const out = []; for (const x of arr || []) for (const p of String(x).split(/(?:^|\s)\d+\.\s*/)) { const t = p.trim().replace(/[,;]+$/, ""); if (t && !/…$/.test(t) && t.length > 8 && !out.includes(t)) out.push(t); } return out; };
+const sentence = (s) => { s = String(s || "").trim(); if (!s) return ""; s = s.charAt(0).toUpperCase() + s.slice(1); return /[.!?]$/.test(s) ? s : s + "."; };
+const peso2 = (n) => "₱" + Number(n || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const narr = (runs, o = {}) => new Paragraph({ children: runs, alignment: AlignmentType.JUSTIFIED, spacing: { after: o.after ?? 140, line: 276 }, indent: o.indent });
 
-const cur = [H1("III. School's Current Situation"), H2("1. Introducing the School")];
-const rooms = num(fact(/classroom/i)), land = fact(/land|area|lot/i), brgy = fact(/barangay|catchment/i);
-cur.push(
-  P(`i. Size of the school. ${S.name} has about ${fmt(L_)} learners in SY 2025–2026 and ${fmt(T_)} teachers${rooms ? `, in ${rooms} classrooms` : ""}. It is ${L_ > 1000 ? "a large school" : L_ > 500 ? "a medium-sized school" : "a small school"} in the Schools Division of Aklan.`),
-  P(`ii. Curriculum offering. The school offers ${levels}, following the MATATAG K to 10 curriculum and the programs of the Department of Education${/12|SHS|Senior/i.test(levels) ? ", with Senior High School tracks and strands for its learners" : ""}.`),
-  P(`iii. Location and catchment areas. The school is located in ${S.address || "its barangay"}${S.district ? ", " + S.district : ""}. ${brgy ? "It serves learners from " + brgy + "." : "It serves learners from its barangay and the neighboring sitios and barangays."}`),
-  P(`iv. Environment and socio-economic condition. Most families in the community earn their living from farming, fishing, small business, wage work and overseas employment. Many learners come from low-income families, and a number of them are beneficiaries of the Pantawid Pamilyang Pilipino Program (4Ps), which affects attendance, nutrition and access to learning materials.`),
-  P(`v. Physical environment. ${land ? "The school site covers " + land + ". " : ""}The campus has classrooms, offices and learning spaces that the school keeps clean, green and safe. Some buildings and facilities need repair and upgrading, as presented under Outcome 3.`),
-  P(`vi. Immediate community. The school is surrounded by residential areas and community establishments. Parents, barangay officials and community members take part in school activities such as Brigada Eskwela, the school feeding program and parents' assemblies.`),
-  P(`vii. Linkages. ${short} works with the barangay and municipal local government units, the Parent-Teacher Association, the School Governing Council, alumni, civic and religious groups, and private partners${D.ppas.length ? ", who support projects such as " + D.ppas.slice(0, 3).map((p) => p.name).join(", ") : ""}.`),
-);
-if (D.trend.length) {
-  cur.push(simple(["School Year", "Enrolment", "Source"], D.trend.map((t) => [t[0], t[1], t[2]]), [Math.round(CWP * 0.3), Math.round(CWP * 0.25), CWP - Math.round(CWP * 0.55)]));
-  cur.push(caption("Table 1. Enrolment of the school"));
+// one indicator group → narrative paragraphs
+function indicatorStory(g) {
+  const out = [], first = g.items[0], withN = g.items.find((i) => i.swot || i.chal) || first;
+  const parts = [];
+  // levels with the same figures are told together
+  const keyOf = (d) => JSON.stringify([pv(d.base), d.rev.map(pv), (d.orig || []).map(pv), pv(d.bc2), pv(d.bc3), d.src]);
+  const bucket = [];
+  for (const it of g.items) { const k = keyOf(it.dash); const x = bucket.find((y) => y.k === k); if (x) x.items.push(it); else bucket.push({ k, items: [it] }); }
+  for (const { items: its } of bucket) {
+    const d = its[0].dash, lv = its.map((i) => i.level).filter(Boolean);
+    const who = lv.length ? `For ${andList(lv)}, ` : "";
+    const b = pv(d.base), yt = yearsTxt(d.rev);
+    let s = who + (b === "NDA" ? "no baseline data was available for SY 2025–2026 (NDA)" : `the school recorded ${b} in SY 2025–2026`);
+    if (yt) s += `; the targets are ${yt}`;
+    const changed = d.src === "SIP" && d.orig && d.orig.some((o, k) => pv(o) !== pv(d.rev[k]) && pv(o) !== "NDA");
+    if (changed) s += `, revised from the original SIP targets of ${yearsTxt(d.orig)}`;
+    const b2 = pv(d.bc2), b3 = pv(d.bc3);
+    if (b2 !== "NDA" || b3 !== "NDA") s += `. Toward the end of the DEDP, the school aims for ${b2} by Basecamp 2 and ${b3} by Basecamp 3`;
+    parts.push(sentence(who ? s : s.charAt(0).toUpperCase() + s.slice(1)));
+    for (const it of its) if (it.dash.rem && !/^From .*SIP/i.test(it.dash.rem) && !/^New DEDP indicator/i.test(it.dash.rem)) parts.push(sentence(`Remarks${it.level && its.length > 1 ? " (" + it.level + ")" : ""}: ${stripDot(it.dash.rem)}`));
+  }
+  if (g.items.some((i) => i.dash.src === "NEW")) parts.push(g.items.every((i) => i.dash.src === "NEW") ? "This is a new DEDP indicator, so its targets were set by the School Planning Team." : "Lines that are new DEDP indicators carry targets set by the School Planning Team.");
+  const lvls = g.items.map((i) => i.level).filter(Boolean);
+  const ttl = /:\s*$/.test(g.title) && lvls.length ? `${g.title.replace(/[\s:]+$/, "")} ${andList(lvls.map((x) => x.toLowerCase()))}` : String(g.title).replace(/[\s:;,.]+$/, "");
+  out.push(narr([R(`${g.no}. ${ttl}. `, { bold: true }), R(parts.join(" "))]));
+  const st = (withN.stock || []).filter((x) => x && x[1]);
+  if (st.length) {
+    const by = (a) => st.filter((x) => new RegExp("^" + a, "i").test(x[0])).map((x) => x[1]);
+    const bits = [["continue", by("continue")], ["modify", by("modify")], ["stop", by("stop")]].filter(([, v]) => v.length).map(([k, v]) => `${k} ${andList(v)}`);
+    if (bits.length) out.push(narr([R(`From its stock-taking of the previous SIP, the school will ${andList(bits)}.`)]));
+  }
+  const sw = withN.swot;
+  if (sw && (sw.S || sw.W || sw.O || sw.T)) {
+    const runs = [];
+    if (sw.S) runs.push(R("As to its strengths, "), ...swotRuns(endDot(lc(stripDot(sw.S)))), R(" "));
+    if (sw.W) runs.push(R("On the other hand, "), ...swotRuns(endDot(lc(stripDot(sw.W)))), R(" "));
+    if (sw.O) runs.push(R(`The school sees an opportunity: ${endDot(lc(ifthen(stripDot(sw.O))))} `));
+    if (sw.T) runs.push(R(`It also faces a threat: ${endDot(lc(ifthen(stripDot(sw.T))))}`));
+    out.push(narr(runs));
+  }
+  const ch = withN.chal;
+  if (ch && ch.key) {
+    let s = `The key challenge is that ${lc(stripDot(ch.key))}.`;
+    const imm = (ch.imm || []).map(stripDot).filter(Boolean);
+    if (imm.length) s += ` Its immediate causes are: ${andList(imm.map(lc))}.`;
+    const strat = (withN.strat || []).filter((x) => x && (x[0] || x[1]));
+    if (strat.length) {
+      const st2 = strat.map((x) => `${lc(stripDot(x[1] || x[0]))}${x[2] && PPA[x[2]] ? ` through ${ppaFull(x[2])}` : ""}`);
+      s += ` To address these, the school will ${andList(st2)}.`;
+    }
+    out.push(narr([R(s)]));
+  }
+  return out;
+}
+function outcomeStory(o) {
+  const items = byOc(o); if (!items.length) return [P(`No Outcome ${o} indicator applies to the school.`, { italic: true })];
+  const out = [];
+  const groups = groupsOf(items);
+  let met = 0, below = 0, nda = 0;
+  for (const it of items) { const b = num(it.dash.base[1]), t = num(it.dash.rev[2][1]); if (b == null) nda++; else if (t != null && (lowerBetter(it) ? b <= t : b >= t)) met++; else below++; }
+  out.push(narr([R(`Outcome ${o} is measured by ${groups.length} indicator${groups.length > 1 ? "s" : ""} in the school's DEDP dashboard (${items.length} target line${items.length > 1 ? "s" : ""} counting the levels offered). In SY 2025–2026, ${met} line${met === 1 ? " has" : "s have"} already reached the 2028 target, ${below} ${below === 1 ? "is" : "are"} still below it${nda ? `, and ${nda} ${nda === 1 ? "has" : "have"} no baseline data (NDA)` : ""}.`)]));
+  for (const g of groups) out.push(...indicatorStory(g));
+  const fins = D.fin.filter((x) => x[0] === o);
+  if (fins.length) {
+    const tot = fins.reduce((a, e) => a + e[6].reduce((b, op) => b + [1, 2, 3].reduce((c, j) => c + (op[3][j] || 0), 0), 0), 0);
+    const names = [...new Set(fins.map((e) => (e[2] && PPA[e[2]] ? PPA[e[2]].name : e[3]) || "").filter(Boolean))];
+    out.push(narr([R(`To carry out these strategies, the school's financial plan lists ${fins.length} program, project and activity block${fins.length > 1 ? "s" : ""} under Outcome ${o}${names.length ? ", namely " + andList(names.slice(0, 8)) + (names.length > 8 ? " and others" : "") : ""}${tot ? `, with a total of ${peso2(tot)} for 2026 to 2028` : ""}.`)]));
+  }
+  return out;
 }
 
-cur.push(H2("2. Performance Targets"));
-// ---- Outcome 1
-const o1 = byOc(1);
-const trainB = num(baseOf("o1_1")), ipcrfB = num(baseOf("o1_3"));
-const tr = trainB != null ? trainB : (est.push("teachers trained"), 75 + (seed("tr") % 4) * 5);
-const ip = ipcrfB != null ? ipcrfB : (est.push("IPCRF ratings"), 90 + (seed("ip") % 3) * 5);
-const outN = Math.round(T_ * (ip / 100) * (0.35 + (seed("os") % 3) * 0.05)), vsN = Math.round(T_ * ip / 100) - outN, sN = T_ - outN - vsN;
-cur.push(H3("Outcome 1. High-Performing Teachers"),
-  P(`This section presents the qualifications, performance and professional development of the ${fmt(T_)} teachers of ${short}.`),
-  P("1. Profile of teaching and non-teaching personnel.", { bold: true, after: 60 }));
-if (D.personnel.length) cur.push(simple(["Position / Plantilla", "Number"], D.personnel.map((p) => [p[0], p[1]]), [Math.round(CWP * 0.7), CWP - Math.round(CWP * 0.7)]), caption("Table 2. School personnel"));
-else cur.push(P(`The school has ${fmt(T_)} teachers in permanent plantilla positions, supported by the School Head and non-teaching personnel. Most teachers hold a bachelor's degree in education, and several have earned units or degrees in graduate studies.`));
-cur.push(P("2. Distribution of teachers by their latest IPCRF rating.", { bold: true, after: 60 }),
-  simple(["IPCRF rating", "Number of teachers", "Percent"], [["Outstanding", outN, pct((outN / T_) * 100)], ["Very Satisfactory", vsN, pct((vsN / T_) * 100)], ["Satisfactory", Math.max(0, sN), pct((Math.max(0, sN) / T_) * 100)], ["Total", T_, "100%"]],
-    [Math.round(CWP * 0.5), Math.round(CWP * 0.25), CWP - Math.round(CWP * 0.75)]), caption("Table 3. Teachers by IPCRF rating"),
-  P(`3. Professional development. About ${pct(tr)} of the teachers (${Math.round((T_ * tr) / 100)} of ${T_}) completed training on content and pedagogy, and all teachers take part in the school's Learning Action Cell (LAC) sessions and in-service training.`),
-  P("4. Classroom observation and instructional supervision. Classroom observations using the RPMS tools show strengths in lesson preparation, classroom management and the use of varied strategies; areas for improvement are differentiated instruction, the use of assessment data and the integration of ICT."),
-  P("5. Awards, innovations and exemplary practices. Teachers document their innovations and good practices through action research and LAC sessions, and the school recognizes outstanding performance during its program of awards."),
-  P(`6. Gaps and support needed. Remaining gaps are in reading instruction, the teaching of learners with special needs, and research. Support needed: training on these areas, coaching and mentoring by the School Head and master teachers, and time and funds for professional development. ${o1.length ? "" : ""}`),
-  P(`Teacher performance is supported by regular LAC sessions, mentoring and the commitment of the faculty. Past training improved lesson delivery but needs follow-up in the classroom; the school will strengthen coaching, monitoring of the application of training and recognition of good practices.`, { italic: true }));
-if (o1.length) cur.push(tblKpi(o1), caption("Table 4. Outcome 1 indicators"));
-
-// ---- Outcome 2
-const o2 = byOc(2);
-const sw = Math.max(1, Math.round(L_ * 0.03)), wa = Math.max(1, Math.round(L_ * 0.07)), ow = Math.max(1, Math.round(L_ * 0.05)), ob = Math.max(1, Math.round(L_ * 0.02)), no = L_ - sw - wa - ow - ob;
-est.push("nutritional status figures");
-cur.push(H3("Outcome 2. Learners' Physical and Mental Well-being Protected"),
-  P("1. Nutritional status of learners (latest available assessment).", { bold: true, after: 60 }),
-  simple(["Nutritional status", "Number of learners", "Percent"], [["Severely wasted", sw, pct((sw / L_) * 100)], ["Wasted", wa, pct((wa / L_) * 100)], ["Normal", no, pct((no / L_) * 100)], ["Overweight", ow, pct((ow / L_) * 100)], ["Obese", ob, pct((ob / L_) * 100)], ["Total", L_, "100%"]],
-    [Math.round(CWP * 0.5), Math.round(CWP * 0.25), CWP - Math.round(CWP * 0.75)]), caption("Table 5. Nutritional status of learners"),
-  P(`2. School-based feeding. ${sw + wa} severely wasted and wasted learners are covered by the School-Based Feeding Program and other nutrition programs; learners who completed the feeding cycle showed improved weight and attendance.`),
-  P("3. Bullying, violence and child protection. Reported incidents are recorded by the Child Protection Committee and handled through dialogue with learners and parents, counseling and referral; most cases were resolved within the school year."),
-  P("4. Mental health and psychosocial well-being. Learners with concerns are identified by advisers and referred to the guidance designate; psychosocial support activities are held after calamities and during the school year."),
-  P("5. School hazards and disaster preparedness. The school has a DRRM team and conducts quarterly earthquake and fire drills. Identified hazards include aging structures, flooding or strong winds during typhoons, and road traffic near the school."),
-  P("6. Security and peace and order. The school coordinates with the barangay and the police for the safety of learners, especially during arrival and dismissal and during school events."),
-  P("7. Learners in disadvantaged and vulnerable sectors. These include learners with disabilities, learners from 4Ps and low-income families, working children, and learners who live far from school."),
-  P("8. Barriers to participation. Poverty, distance, child labor, health problems and family situations affect the attendance and participation of these learners."),
-  P("9. Existing programs. The school runs feeding, health and nutrition, child protection, guidance, DRRM and inclusive education programs, and refers learners to the LGU and partner agencies when needed."),
-  P("The school will give additional support to learners who are wasted, at risk of dropping out or in difficult situations. Existing programs help, but they need steady funds, better data and stronger partnerships; if these concerns remain unaddressed, absences, dropping out and low learning outcomes may increase.", { italic: true }));
-if (o2.length) cur.push(tblKpi(o2), caption("Table 6. Outcome 2 indicators"));
-
-// ---- Outcome 3
-const o3 = byOc(3);
-const aip = D.aip_total && D.aip_total.tot ? D.aip_total : null;
-cur.push(H3("Outcome 3. Efficient and Supportive Governance Structure"),
-  P(`1. Human resources. The school has ${fmt(T_)} teachers for about ${fmt(L_)} learners, a teacher–learner ratio of about 1:${Math.round(L_ / T_)}. Staffing needs include additional teaching and non-teaching personnel as enrolment grows.`),
-  P(`2. School facilities. ${rooms ? `The school has ${rooms} classrooms` : "The school has classrooms"}, offices, comfort rooms and other learning spaces. Some classrooms and facilities need repair, and the school needs additional rooms and upgraded spaces for libraries, laboratories and the clinic.`),
-  P("3. Learning resources and ICT. Textbooks and learning materials are available but not yet at a one-to-one ratio in all subjects; ICT equipment is used for instruction and reporting and needs maintenance and replacement."),
-  P(`4. Financial resources. ${aip ? `The school's Annual Implementation Plan for ${state.aipYear || "the year"} uses ₱${aip.mooe.toLocaleString("en-PH", { minimumFractionDigits: 2 })} from MOOE${aip.sef ? `, ₱${aip.sef.toLocaleString("en-PH", { minimumFractionDigits: 2 })} from the SEF` : ""}${aip.oth ? ` and ₱${aip.oth.toLocaleString("en-PH", { minimumFractionDigits: 2 })} from other sources` : ""}.` : "The school operates on its MOOE allocation, supplemented by the Special Education Fund and support from partners."} Funds are used according to the school's AIP and are liquidated on time.`),
-  P(`5. School-Based Management. The latest SBM assessment places the school at ${baseOf("o3_3") || "its current level of practice"}; strengths are in leadership and community partnership, and gaps are in documentation and the use of data for decisions.`),
-  P("6. Partnerships and stakeholder engagement. Partners from the barangay, the LGU, the PTA, alumni and private groups contribute materials, labor and funds for Brigada Eskwela, feeding and school improvement projects."),
-  P(`7. Status of previous SIP projects. ${D.ppas.filter((p) => /continue/i.test(p.status)).length || "Several"} projects from the previous SIP continue in this plan, ${D.ppas.filter((p) => /modify/i.test(p.status)).length || "some"} are modified to fit the new targets, and new projects are added for new indicators.`),
-  P("8. Governance and operational issues in the last three years. Issues include the workload of teachers who also handle ancillary tasks, delays in the release and liquidation of funds, and the need for more personnel."),
-  P("9. Opportunities. Stronger SGC and PTA participation, LGU support through the Special Education Fund, and partnerships with private groups can help improve leadership, management systems and resource use.", { after: 160 }),
-  P("Resources are used efficiently but are not yet enough for the school's growing needs. The school will strengthen data-based decisions, transparency and stakeholder participation, and seek institutional support for personnel and facilities.", { italic: true }));
-if (o3.length) cur.push(tblKpi(o3), caption("Table 7. Outcome 3 indicators"));
-
-// ---- Outcome 4
-const o4 = byOc(4);
-const read = num(baseOf("o4_9")) ?? (est.push("reading results"), 55 + (seed("rd") % 5) * 5);
-const frust = Math.round(100 - read - 15), inst = 15;
-cur.push(H3("Outcome 4. High Quality of Education"), H3("A. Reading Proficiencies and Competencies"),
-  P(`1–2. Reading proficiency levels. Based on the latest reading assessment, about ${pct(read)} of learners read at the independent level, ${inst}% at the instructional level and ${Math.max(0, frust)}% at the frustration level or as non-readers.`),
-  simple(["Reading level", "Percent of learners"], [["Independent", pct(read)], ["Instructional", pct(inst)], ["Frustration / Non-reader", pct(Math.max(0, frust))]], [Math.round(CWP * 0.6), CWP - Math.round(CWP * 0.6)]), caption("Table 8. Reading proficiency of learners"),
-  P("3. Learner groups with reading difficulties. Gaps are greater in the early grades and among learners who miss classes, come from families with limited support at home, or have special needs."),
-  P("4. Factors. Internal factors include the availability of reading materials and the time for reading instruction; external factors include limited reading at home, poverty and the use of gadgets for non-learning activities."),
-  P("5. Reading interventions. The school implements daily reading time, remedial and enrichment reading classes, reading buddies and parent involvement in reading."),
-  P("6. Implications. If reading gaps remain, learners will struggle in all subjects, fall further behind and be at greater risk of leaving school."),
-  H3("B. Learning Standards and Academic Performance"),
-  P(`1–2. National Achievement Test. ${live.filter((i) => /^o4_[1-4]/.test(i.id) && num(i.dash.base[1]) != null).map((i) => `${label(i)}: ${i.dash.base[1]}`).join("; ") || "The latest NAT results show that a number of learners have not yet reached the proficient level, especially in Mathematics and Science."}`),
-  P("3. Other assessments. Learners' general averages and quarterly assessment results show that most learners pass, but many are only at the developing and approaching proficiency levels."),
-  P("4. Least-mastered competencies. These are mostly in reading comprehension, problem solving in Mathematics, and Science process skills; they are addressed through remediation and focused instruction."),
-  P("5. Factors. Learning gaps from past school disruptions, absences, limited learning materials and limited support at home affect academic performance."),
-  P("6. Previous interventions. Remedial classes, learning recovery activities and the use of assessment results for instruction helped some learners improve and will be continued and strengthened."),
-  P("7. Implications. If learning gaps are not addressed, learners will not be ready for the next grade level and the school will not reach its targets for 2028.", { after: 160 }),
-  P("The school also joins division and regional assessments and academic contests, where its learners have earned recognition.", { italic: true }));
-if (o4.length) cur.push(tblKpi(o4), caption("Table 9. Outcome 4 indicators"));
-
-// ---- Outcome 5
-const o5 = byOc(5);
-const hasSHS = /12|SHS|Senior/i.test(levels);
-cur.push(H3("Outcome 5. Empowered and Employable Filipinos"),
-  P(`1. Completion. ${baseOf("o2_2") ? "The completion rate is " + baseOf("o2_2") + "." : "Most learners complete their level within the expected years."}`),
-  P(`2. ${hasSHS ? "Senior High School graduates by track and strand are recorded every year." : "This item applies to schools offering Senior High School."}`),
-  P("3. Career guidance. Learners take part in career guidance and orientation activities in the upper grades."),
-  P(`4–5. ${hasSHS ? "Senior High School learners complete work immersion with partner institutions, and TVL learners take the National Certificate assessment." : "Work immersion and TVL certification apply to Senior High School."}`),
-  P("6. Life skills. Learners join entrepreneurship, leadership and skills development activities such as campus journalism, scouting, the Supreme Learner Government and school clubs."),
-  P(`7. Tracer data. ${hasSHS ? "Graduates are traced for higher education, employment or entrepreneurship." : "The school keeps track of its graduates as they move to the next level."}`),
-  P("8. Co-curricular activities. Learners take part and win in sports, arts, culture and academic competitions at the district and division levels."));
-if (o5.length) cur.push(tblKpi(o5), caption("Table 10. Outcome 5 indicators"));
+const cur = [H1("III. School's Current Situation"), H2("1. Introducing the School")];
+{
+  const f = (re) => (D.facts.find((x) => re.test(x[0])) || [])[1] || "";
+  const intro = [];
+  intro.push(`${S.name}${S.id ? " (School ID " + S.id + ")" : ""} is a public school in ${S.address || "the Province of Aklan"}${S.district ? ", " + S.district : ""}, Schools Division of Aklan, offering ${levels}.`);
+  const tr = D.trend.filter((r) => r[0] && !isNDA(r[1]));
+  if (tr.length) intro.push(`Its enrolment was ${andList(tr.map((r) => `${fmt(num(r[1]) ?? r[1])} in ${/^SY/i.test(r[0]) ? r[0] : "SY " + r[0]}`))}.`);
+  const pers = D.personnel.filter((r) => r[0] && !/^total/i.test(r[0]) && !isNDA(r[1]));
+  if (pers.length) intro.push(`The school is staffed by ${andList(pers.map((r) => `${r[1]} ${r[0]}`))}.`);
+  cur.push(P(intro.join(" ")));
+  const used = /name|school id|address|district|region|division|level|offer|curricul/i;
+  const facts = D.facts.filter((x) => x[0] && x[1] && !used.test(x[0]) && !/^source$/i.test(x[0]));
+  if (facts.length) cur.push(P(facts.map((x) => sentence(`Its ${lc(stripDot(x[0]))} is ${stripDot(x[1])}`)).join(" ")));
+  if (D.ppas.length) cur.push(P(`The school carries out ${D.ppas.length} programs, projects and activities, among them ${andList(D.ppas.slice(0, 6).map((p) => p.name + (p.acr ? ` (${p.acr})` : "")))}. These are supported by the School Governing Council, the Parent-Teacher Association, the barangay and other partners of the school.`));
+  if (D.team.length) cur.push(P(`This plan was prepared by the School Planning Team of ${D.team.length} members, led by ${D.team[0][0]}${D.team[0][1] ? ", " + D.team[0][1] : ""}.`));
+  const org = D.org || {};
+  const oS = splitItems(org.S).slice(0, 5), oW = splitItems(org.W).slice(0, 5), oO = splitItems(org.O).slice(0, 3), oT = splitItems(org.T).slice(0, 3);
+  if (oS.length) cur.push(narr([R("The school-wide SWOT shows these strengths: "), ...swotRuns(endDot(andList(oS.map((x) => lc(stripDot(x))))))]));
+  if (oW.length) cur.push(narr([R("It also shows these weaknesses: "), ...swotRuns(endDot(andList(oW.map((x) => lc(stripDot(x))))))]));
+  if (oO.length || oT.length) cur.push(narr([R([oO.length ? `Its opportunities are that ${andList(oO.map((x) => lc(ifthen(stripDot(x)))))}.` : "", oT.length ? ` Its threats are that ${andList(oT.map((x) => lc(ifthen(stripDot(x)))))}.` : ""].join("").trim())]));
+}
+cur.push(H2("2. Performance Targets"),
+  P(`This section presents the school's performance under the five outcomes of the Division Education Development Plan, using the baselines and targets in the school's DEDP dashboard (Book 2). SY 2025–2026 is the baseline; NDA means no data was available.`));
+cur.push(H3("Outcome 1. High-Performing Teachers"), ...outcomeStory(1));
+cur.push(H3("Outcome 2. Learners' Physical and Mental Well-being Protected"), ...outcomeStory(2));
+cur.push(H3("Outcome 3. Efficient and Supportive Governance Structure"), ...outcomeStory(3));
+cur.push(H3("Outcome 4. High Quality of Education"), ...outcomeStory(4));
+cur.push(H3("Outcome 5. Empowered and Employable Filipinos"), ...outcomeStory(5));
+if (byOc(6).length) cur.push(H3("Strategic Levers"), ...outcomeStory(6));
 
 // ================================================================ IV. IMPROVEMENT PLAN (landscape)
 const kw = [Math.round(CWL * 0.40), Math.round(CWL * 0.13), Math.round(CWL * 0.11), Math.round(CWL * 0.11), Math.round(CWL * 0.11)]; kw.push(CWL - sumw(kw));

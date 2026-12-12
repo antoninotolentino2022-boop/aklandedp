@@ -46,8 +46,8 @@ function b2DashRows(grid) {
     const isVal = !merged && (base || t.some(Boolean));
     if (/^\d+$/.test(no) && !isVal) { gno = no; gtitle = text; continue; }
     if (!isVal) continue;
-    if (/^\d+$/.test(no)) { gno = no; gtitle = text; out.push({ oc, no, title: text, level: null, base, t, rem: val(rem), bc2: b2 >= 0 ? cell(b2, b2 + 1) : "", bc3: b3 >= 0 ? cell(b3, b3 + 1) : "", orig: years.map((c) => (c === null ? "" : row[c - 1] || "")) }); }
-    else out.push({ oc, no: gno, title: gtitle, level: text, base, t, rem: val(rem), bc2: b2 >= 0 ? cell(b2, b2 + 1) : "", bc3: b3 >= 0 ? cell(b3, b3 + 1) : "", orig: years.map((c) => (c === null ? "" : row[c - 1] || "")) });
+    if (/^\d+$/.test(no)) { gno = no; gtitle = text; out.push({ oc, no, title: text, level: null, base, t, rem: val(rem), bc2: b2 >= 0 ? cell(b2, b2 + 1) : "", bc3: b3 >= 0 ? cell(b3, b3 + 1) : "", orig: years.map((c) => (c === null || c < 2 ? "" : cell(c - 2, c - 1))) }); }
+    else out.push({ oc, no: gno, title: gtitle, level: text, base, t, rem: val(rem), bc2: b2 >= 0 ? cell(b2, b2 + 1) : "", bc3: b3 >= 0 ? cell(b3, b3 + 1) : "", orig: years.map((c) => (c === null || c < 2 ? "" : cell(c - 2, c - 1))) });
   }
   return out;
 }
@@ -112,7 +112,7 @@ function parseBook2(sheets) {
     const newInd = /new (dedp )?indicator/i.test(e.rem) || e.orig.every((x) => /^NDA$/i.test(b2s(x)));
     const note = /^From .*SIP/i.test(e.rem) ? "" : e.rem;
     res.targets[it.id] = allNA ? { src: "NA", base: "", t: ["", "", ""], bc2: "", bc3: "", note: e.rem || "Not applicable to the school" }
-      : { src: newInd ? "NEW" : "SIP", base: e.base || "NDA", t: e.t, bc2: e.bc2, bc3: e.bc3, note, book2: true };
+      : { src: newInd ? "NEW" : "SIP", base: e.base || "NDA", t: e.t, orig: e.orig.some((x) => x && !/^NDA$/i.test(x)) ? e.orig : null, bc2: e.bc2, bc3: e.bc3, note, book2: true };
     if (!allNA) res.found++;
   }
   for (const it of S) if (!res.targets[it.id]) res.targets[it.id] = { src: "NA", base: "", t: ["", "", ""], bc2: "", bc3: "", note: "Not in the school's Book 2." };
