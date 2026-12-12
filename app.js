@@ -703,20 +703,30 @@ function viewGen(m) {
 // ---------------------------------------------------------------- static pages
 function viewHelp(m) {
   m.innerHTML = `<h2>Help</h2><div class="card">
-  <h3>What this app does</h3><p>It turns a school's SIP 2023–2028 into the three DEDP-aligned files for the REDP midterm review: the Word SIP, the Excel SIP workbook and the SWOT Matrix. It runs entirely in your browser – no internet is needed after the page loads, and no data is sent anywhere.</p>
-  <h3>Steps</h3><ol>
-  <li><b>Start</b> – upload the SIP Word file (.docx). The app copies the KPI targets it can read, lists project names and collects the pictures. Any Word version (.docx, .doc, .rtf, .odt) or a PDF saved from Word works; a scanned PDF does not.</li>
-  <li><b>School</b> – check the details, choose the seal (click its center, size the circle), cover photo, contents-page photo and colors; fill in profile facts, enrolment, personnel, the planning team and the whole-school SWOT.</li>
-  <li><b>Targets</b> – check every row. SIP = copied from the SIP (baseline = SIP 2025 column; 2026–2028 unchanged). NEW = not measured in the SIP; the planning team sets targets. NA = not applicable. Targets the app could not read (for example tables saved as pictures) must be typed from the SIP.</li>
-  <li><b>Projects</b> – keep the SIP's project names and acronym meanings; remove anything that is not this school's; add DepEd programs and new projects for gaps.</li>
-  <li><b>Narrative</b> – starter text fills every indicator. Rewrite it with this school's facts. Every challenge needs a strategy and a project.</li>
-  <li><b>Financial Plan</b> – download the Excel template, copy the SIP's six-year plan into it (2025 = Year 3), add the AIP if you have it, and upload it back.</li>
-  <li><b>Generate</b> – fix what the checks list, then download the files.</li></ol>
-  <h3>Rules followed</h3><ul><li>2025 comes from the previous SIP; NDA (No Data Available) where there is none.</li><li>2026 onward must have targets; targets from the SIP are never changed – they are Division-approved.</li><li>Projects keep their acronyms and meanings.</li></ul>
-  <h3>Your work</h3><p>The draft saves itself in this browser. Use <i>Download draft file</i> on the Start tab to keep a backup or continue on another computer. Clearing the browser's data deletes the saved draft.</p></div>`;
+  <h3>What this app does</h3><p>It makes a school's DEDP-aligned School Improvement Plan 2026–2028 for the Schools Division of Aklan:</p><ul>
+  <li><b>Book 2</b> – the three files for the REDP midterm review: the Word SIP, the Excel SIP workbook and the SWOT Matrix.</li>
+  <li><b>Book 3</b> – the full School Improvement Plan in the Division's Book 3 format (A4, Bookman Old Style 11), made after Book 2 is submitted.</li></ul>
+  <h3>Signing in</h3><p>Sign in with your School ID and the password given by the Division Office or the District. Your work is then saved to your school's account, so you can continue on any computer and the Division can see your progress. <i>Use without an account</i> keeps the work on this computer only.</p>
+  <h3>Make the files (main page)</h3><ol>
+  <li><b>Upload</b> – the school's SIP 2023–2028 (any Word file or a PDF saved from Word; a scanned PDF cannot be read) and the AIP or financial plan (any Excel file). Optional: the school logo as a picture.</li>
+  <li><b>Read and analyze</b> – the app reads the KPI targets, projects, planning team, SWOT, pictures and financial plan, and writes the plan. It lists what it found and what is missing.</li>
+  <li><b>Create</b> – downloads the three Book 2 files in one zip. Open them and check them before submitting.</li>
+  <li><b>Submit to the Division</b> – click <i>Open the Division upload form</i>, upload the three files in the Google Form (follow the form's instructions on file type, e.g. save the Word SIP as PDF with File → Save As → PDF if the form asks for PDF), then come back and click <i>I have submitted</i>.</li>
+  <li><b>SIP Book 3</b> – unlocked after <i>I have submitted</i>. Check the plan years for the cover (default 2026–2028) and click <i>Create Book 3 (Word)</i>. When Word asks to update fields, click Yes so the table of contents fills in.</li></ol>
+  <h3>Already have your Book 2?</h3><p>If your Book 2 was made outside this app or on another computer: upload your <b>Book 2 Excel SIP workbook</b> in step 1 (add the Book 2 Word SIP too if you want the school seal and photos), click <i>Read and analyze</i>, then go straight to step 5 and create Book 3. The targets, SWOT, strategies, projects and financial plan are taken exactly as written in your Book 2. Check the Targets tab if you changed the Excel layout a lot.</p>
+  <h3>Editing (optional)</h3><ul>
+  <li><b>School</b> – details, seal, cover photo, colors, profile facts, enrolment, personnel, planning team and whole-school SWOT.</li>
+  <li><b>Targets</b> – SIP = copied from the SIP (2026–2028 unchanged); NEW = not in the SIP, set by the planning team; NA = not applicable.</li>
+  <li><b>Projects</b> – project names and acronym meanings as in the SIP; add DepEd programs and new projects for gaps.</li>
+  <li><b>Narrative</b> – SWOT, challenges and strategies per indicator. Numbers the app estimated (where the files had no data) are marked; check them and click <i>Checked</i>.</li>
+  <li><b>Financial Plan</b> – physical and financial targets per project.</li></ul>
+  <h3>Rules followed</h3><ul><li>2025 comes from the previous SIP; NDA (No Data Available) where there is none.</li><li>2026 onward must have targets; targets from the SIP are never changed – they are Division-approved.</li><li>Projects keep their acronyms and meanings.</li>
+  <li>Strengths and Weaknesses follow the Division SWOT rule: a fact with a number, then <b><u>which led to</u></b> (strengths) or <b><u>which resulted to</u></b> (weaknesses) and the result.</li></ul>
+  <h3>Your work</h3><p>Signed in, the work saves to your school's account. Without an account it saves in this browser only; clearing the browser's data deletes it. If the page looks old after an update, press Ctrl+F5.</p>
+  <h3>Need help?</h3><p>See the Support tab.</p></div>`;
 }
 function viewAbout(m) {
-  m.innerHTML = `<h2>About</h2><div class="card"><h3>DEDP SIP Builder</h3><p>Version ${APP.version}. A tool for schools of the Schools Division of Aklan to prepare their DEDP-aligned School Improvement Plan 2026–2028 for the REDP midterm review.</p>
+  m.innerHTML = `<h2>About</h2><div class="card"><h3>DEDP SIP Builder</h3><p>Version ${APP.version}. A tool for schools of the Schools Division of Aklan to prepare their DEDP-aligned School Improvement Plan 2026–2028: the Book 2 files for the REDP midterm review and the Book 3 School Improvement Plan.</p>
   <h3>Credits</h3><p><b>Designed and developed by:</b> Mr. Antoniño F. Tolentino, Head Teacher I, Camanci Sur Elementary School, District of Numancia.</p>
   <p>Built with docx, ExcelJS and JSZip (open-source libraries). Format follows the Division's QBEDP, REDP and DEDP alignment workshop templates.</p></div>`;
 }
