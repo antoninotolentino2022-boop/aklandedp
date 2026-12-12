@@ -90,3 +90,10 @@ a.btn.big { text-decoration: none; }
 
 .card.step.off { opacity: .6; }
 span.warn { color: #8a6d00; }
+
+.card.author .author-row { display: flex; gap: 16px; align-items: center; margin: 6px 0 12px; }
+.card.author .author-photo { width: 120px; height: 150px; object-fit: cover; border-radius: 8px; border: 1px solid #d6dbe4; flex: none; }
+.card.author .author-name { font-weight: 700; font-size: 18px; margin: 0 0 4px; }
+.card.author .author-title { color: #555; margin: 0; }
+.card.author p { line-height: 1.6; }
+@media (max-width: 560px) { .card.author .author-row { flex-direction: column; text-align: center; } }

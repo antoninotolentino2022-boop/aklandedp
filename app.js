@@ -726,9 +726,20 @@ function viewHelp(m) {
   <h3>Need help?</h3><p>See the Support tab.</p></div>`;
 }
 function viewAbout(m) {
+  const photo = "https://antoninotolentino2022-boop.github.io/aklanpirpa/img/designer.jpg";
   m.innerHTML = `<h2>About</h2><div class="card"><h3>DEDP SIP Builder</h3><p>Version ${APP.version}. A tool for schools of the Schools Division of Aklan to prepare their DEDP-aligned School Improvement Plan 2026–2028: the Book 2 files for the REDP midterm review and the Book 3 School Improvement Plan.</p>
-  <h3>Credits</h3><p><b>Designed and developed by:</b> Mr. Antoniño F. Tolentino, Head Teacher I, Camanci Sur Elementary School, District of Numancia.</p>
-  <p>Built with docx, ExcelJS and JSZip (open-source libraries). Format follows the Division's QBEDP, REDP and DEDP alignment workshop templates.</p></div>`;
+  <p>Built with docx, ExcelJS, JSZip, SheetJS and pdf.js (open-source libraries). Format follows the Division's QBEDP, REDP and DEDP alignment workshop templates and the Book 3 format and guide.</p></div>
+  <div class="card author"><h3>About the Author</h3>
+    <div class="author-row">
+      <img class="author-photo" src="${photo}" alt="Antoniño F. Tolentino" onerror="this.remove()">
+      <div><p class="author-name">ANTONIÑO F. TOLENTINO</p>
+      <p class="author-title">Head Teacher I, Camanci Sur Elementary School · District ICT Coordinator, District of Numancia</p></div>
+    </div>
+    <p>Presently Head Teacher I of Camanci Sur Elementary School in the District of Numancia, and the District's ICT Coordinator.</p>
+    <p>A former journalist with almost two decades of writing for print and online, before moving into teaching and school leadership. He served 12 years as President of the Division Elementary School Paper Advisers Association (DESPAA) – Aklan.</p>
+    <p>Began his DepEd service at Altavas Elementary School, and served as Teacher-in-Charge of Eahog Elementary School and Sapa Primary School before becoming Head Teacher of Camanci Sur Elementary School in 2016.</p>
+    <p>Builds tools that save teachers and school heads time and effort: CIAN (Complete Intelligent Attendance Network), a DTR system; MARTH (Mentoring And Readying Tomorrow's Headliners), a Schools Press Conference trainer app; the Division of Aklan MOOE Portal, for a fast and accurate system of liquidation; PIRPA One-Encode; and this DEDP SIP Builder.</p>
+    <p>Also designs and vibe-codes games that make learning fun – among them Laging Handa, a Roblox-like game that teaches survival during active-shooter incidents, earthquakes and other disasters, plus other games that promote learning and Aklanon culture.</p></div>`;
 }
 function viewCredits(m) {
   const P = (n, r) => `<div class="person"><b>${n}</b><span>${r}</span></div>`;
