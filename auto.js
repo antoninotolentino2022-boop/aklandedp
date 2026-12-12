@@ -221,7 +221,7 @@ async function analyzeUploads(files, log) {
   const slotBefore = CUR;
   state = blankState(); SIPIMG = [];
   if (typeof CLOUD !== "undefined" && CLOUD.user && CLOUD.user.role === "school") state.school.id = CLOUD.user.school;
-  let docs = 0, finRows = [], aip = [], images = [];
+  let docs = 0, finRows = [], aip = [], images = [], book2 = null, wordProj = [];
   for (const f of files) {
     const kind = await sniffFile(f);   // the real type, from the file's contents (any Word, Excel or PDF version)
     if (["docx", "doc", "odt", "rtf", "html", "pdf"].includes(kind)) {
@@ -238,7 +238,7 @@ async function analyzeUploads(files, log) {
       for (const k of ["name", "short", "id", "head", "head_pos", "address", "district"]) if (r.info[k] && !s[k]) s[k] = r.info[k];
       if (docs === 1) state.levels = r.info.levels || "K6";
       for (const [id, v] of Object.entries(r.kpi)) if (!state.targets[id]) state.targets[id] = { src: "SIP", base: v.vals[0] || "NDA", t: [v.vals[1], v.vals[2], v.vals[3]], bc2: "", bc3: "", note: v.so, from: v.text };
-      for (const p of r.projects) addPPA(p.name, p.acr);
+      wordProj.push(...r.projects);
       if (!s.psds && r.info.psds) s.psds = r.info.psds;
       if (!state.team.length) { const t = teamFromTables(r.tables); if (t.length >= 3) state.team = t; }
       const sw = swotFromTables(r.tables); for (const k of "SWOT") if (!state.org[k].length) state.org[k] = sw[k];
@@ -248,6 +248,11 @@ async function analyzeUploads(files, log) {
       log(`Reading ${f.name}…`);
       let sheets = [];
       try { sheets = await gridsFromAny(f); } catch (e) { rep.notes.push(`${f.name}: could not be opened (${e.message || e}). Open it in Excel and save it again.`); continue; }
+      if (!book2 && typeof isBook2Workbook === "function" && isBook2Workbook(sheets)) {   // the school's finished Book 2
+        log(`Reading the Book 2 workbook ${f.name}…`);
+        try { book2 = parseBook2(sheets); } catch (e) { console.error(e); rep.notes.push(`${f.name}: looks like a Book 2 workbook but could not be read (${e.message || e}).`); }
+        if (book2) continue;
+      }
       for (const sh of sheets) {
         const fr = finRowsFromGrid(sh.grid, "");
         if (fr.length) { finRows = finRows.concat(fr); continue; }
@@ -258,7 +263,9 @@ async function analyzeUploads(files, log) {
       images.push({ name: f.name, src: await fileToDataUrl(f), inHeader: /logo|seal/i.test(f.name), size: f.size, order: /logo|seal/i.test(f.name) ? -1 : 0 });
     } else rep.notes.push(`${f.name}: not a Word, Excel, PDF or picture file, so it was skipped.`);
   }
-  if (!docs) rep.missing.push("No readable SIP file (Word or PDF) was uploaded – the targets and projects come from it.");
+  const b2r = book2 ? applyBook2(book2, rep) : null;
+  if (!b2r) for (const p of wordProj) addPPA(p.name, p.acr);   // with a Book 2, its PPA Directory is the project list
+  if (!docs && !b2r) rep.missing.push("No readable SIP file (Word or PDF) was uploaded – the targets and projects come from it.");
   SIPIMG = images;
 
   // profile
@@ -283,6 +290,7 @@ async function analyzeUploads(files, log) {
   if (teachers[0]) { state.personnel = [["Teachers (from the SIP)", String(teachers[0])]]; state.school.teachers = String(teachers[0]); }
   state.facts = [["School ID", s.id || ""], ["Address", s.address || ""], ["District", s.district || ""], ["Levels offered", s.cover_line],
     ["Source", "Read from the uploaded SIP 2023–2028" + (aip.length ? " and AIP " + (state.aipYear || "") : "")]].filter((r) => r[1]);
+  if (b2r) { const P = b2r.profile; for (const k of ["trend", "personnel", "facts", "team"]) if (P[k].length) state[k] = P[k]; if (P.school.cover_line) s.cover_line = P.school.cover_line; }
 
   // pictures and colors
   log("Choosing the seal and photos…");
@@ -301,37 +309,40 @@ async function analyzeUploads(files, log) {
   }
 
   // financial plan
-  for (const row of finRows) { const p = addPPA(row[1]); if (p) row[1] = p.name; }
+  if (!b2r) for (const row of finRows) { const p = addPPA(row[1]); if (p) row[1] = p.name; }
   for (const a of aip) { const p = addPPA(a.proj); if (p) a.proj = p.name; }
-  if (finRows.length) { state.finRows = finRows; state.fin = finFromRows(state, finRows); }
+  if (b2r && b2r.fin) { /* financial plan kept exactly as in Book 2 */ }
+  else if (finRows.length) { state.finRows = finRows; state.fin = finFromRows(state, finRows); }
   else if (aip.length) {
     const y = state.aipYear; const col = ["2025", "2026", "2027", "2028"].indexOf(y);
     state.finRows = aip.map((a) => { const ph = [null, null, null, null], fi = [null, null, null, null]; if (col >= 0) { ph[col] = a.phys || null; fi[col] = a.mooe + a.sef + a.oth; } return ["All", a.proj, "", a.output || a.act, "", ...ph, ...fi, a.sef ? "MOOE, SEF" : "MOOE", "AIP"]; });
     state.fin = finFromRows(state, state.finRows);
     rep.notes.push(`The SIP's six-year financial plan could not be read (it is usually a picture), so the Financial Plan is built from the AIP ${y || ""}. Add the SIP figures in Edit → Financial Plan if needed.`);
   }
-  state.aip = aip;
+  if (!(b2r && state.aip.length)) state.aip = aip;
   for (const p of state.ppas) if (!p.outcome || p.outcome === 2) p.outcome = guessOutcome(p);
 
   // narrative
   log("Writing starter narratives…");
-  fillStarters(true);
+  fillStarters(!b2r);   // with a Book 2: only indicators it has no text for get starter text
 
   // report
   const cnt = { SIP: 0, NEW: 0, NA: 0 }; struct().forEach((i) => cnt[state.targets[i.id].src]++);
   rep.found.push(`School: ${s.name || "?"}${s.id ? " • School ID " + s.id : ""} • ${s.cover_line}`);
-  rep.found.push(`${cnt.SIP} targets copied from the SIP KPI tables; ${cnt.NA} not applicable.`);
+  if (!b2r) rep.found.push(`${cnt.SIP} targets copied from the SIP KPI tables; ${cnt.NA} not applicable.`);
   if (auto) rep.notes.push(`${auto} indicators are not in the SIP. They got default targets (80% → 90% → 100%, or 1 per year) marked "review with the Planning Team".`);
-  rep.found.push(`${state.ppas.length} projects found (names and acronym meanings as written in the SIP).`);
+  const SRC = b2r ? "Book 2" : "SIP";
+  rep.found.push(`${state.ppas.length} projects found (names and acronym meanings as written in the ${SRC}).`);
   rep[state.team.length ? "found" : "missing"].push(state.team.length ? `${state.team.length} Planning Team members.` : "Planning Team list not found – the approval page will be short.");
-  rep[state.org.S.length ? "found" : "missing"].push(state.org.S.length ? "Organizational SWOT taken from the SIP." : "No SWOT table found – the whole-school SWOT is empty.");
-  rep[state.fin.length ? "found" : "missing"].push(state.fin.length ? `Financial plan: ${state.fin.length} project blocks${finRows.length ? " from the SIP" : " from the AIP"}.` : "No financial plan or AIP could be read.");
+  rep[state.org.S.length ? "found" : "missing"].push(state.org.S.length ? `Organizational SWOT taken from the ${SRC}.` : "No SWOT table found – the whole-school SWOT is empty.");
+  rep[state.fin.length ? "found" : "missing"].push(state.fin.length ? `Financial plan: ${state.fin.length} project blocks${b2r && b2r.fin ? " from the Book 2" : finRows.length ? " from the SIP" : " from the AIP"}.` : "No financial plan or AIP could be read.");
   if (aip.length) rep.found.push(`AIP ${state.aipYear || ""}: ${aip.length} lines.`);
   rep[pics.seal ? "found" : "missing"].push(pics.seal ? (pics.sealGuess ? "Seal cut from the header picture (check it)." : "School seal found.") : "No school seal found in the SIP – the Division seal is used. Add the school logo (.png/.jpg) in step 1 to use it.");
-  rep[pics.cover ? "found" : "missing"].push(pics.cover ? "Cover photo chosen from the SIP." : "No photo found for the cover.");
+  rep[pics.cover ? "found" : "missing"].push(pics.cover ? `Cover photo chosen from the ${docs ? (b2r ? "Word file" : "SIP") : "pictures"}.` : "No photo found for the cover.");
   for (const k of ["head", "psds"]) if (!s[k]) rep.missing.push(k === "head" ? "School Head's name not found." : "PSDS name not found.");
-  rep.notes.push("SWOT, challenges and strategies per indicator are general starter text built from the SIP's projects. Edit them for a stronger plan (optional).");
-  rep.notes.push("Strengths and Weaknesses follow the Division SWOT rule: a number, then \"which led to\" (strengths) or \"which resulted to\" (weaknesses) and the result. The number is the school's 2025–2026 baseline; where the SIP has no data the app puts an estimate based on the school's size and targets.");
+  if (!b2r) rep.notes.push("SWOT, challenges and strategies per indicator are general starter text built from the SIP's projects. Edit them for a stronger plan (optional).");
+  else rep.notes.push("Book 2 uploaded: you can go straight to step 5 and create Book 3. Its targets, SWOT, strategies and financial plan are the ones in your Book 2.");
+  if (!b2r) rep.notes.push("Strengths and Weaknesses follow the Division SWOT rule: a number, then \"which led to\" (strengths) or \"which resulted to\" (weaknesses) and the result. The number is the school's 2025–2026 baseline; where the SIP has no data the app puts an estimate based on the school's size and targets.");
   const nEst = Object.values(state.narr || {}).filter((n) => n.swot && n.swot.est).length;
   if (nEst) rep.notes.push(`${nEst} indicators use estimated numbers in their SWOT. They are marked in the Narrative tab – check them before submitting.`);
 
@@ -378,7 +389,8 @@ function viewQuick(m) {
     ondragover: (e) => { e.preventDefault(); drop.classList.add("over"); }, ondragleave: () => drop.classList.remove("over"),
     ondrop: (e) => { e.preventDefault(); drop.classList.remove("over"); addFiles(e.dataTransfer.files); } },
     h("b", {}, "Drop the school's files here, or click to choose"),
-    h("div", { class: "muted" }, "SIP 2023–2028 (any Word file or PDF) • AIP or financial plan (any Excel file) • optional: school logo (picture)"));
+    h("div", { class: "muted" }, "SIP 2023–2028 (any Word file or PDF) • AIP or financial plan (any Excel file) • optional: school logo (picture)"),
+    h("div", { class: "muted" }, "Already have your Book 2? Upload its Excel SIP workbook (and the Word SIP for the seal and photos) – the app takes everything from it for Book 3."));
   const logEl = h("p", { class: "muted" });
   const repEl = h("div", {});
   const showReport = (rep) => {
@@ -392,11 +404,12 @@ function viewQuick(m) {
   const analyze = async () => {
     if (!UPLOADS.length) { toast("Upload the SIP first.", true); return; }
     repEl.innerHTML = ""; btnA.disabled = true;
-    try { REPORT = await analyzeUploads(UPLOADS, (t) => (logEl.textContent = t)); logEl.textContent = "Done."; showReport(REPORT); btnC.disabled = false; }
+    try { REPORT = await analyzeUploads(UPLOADS, (t) => (logEl.textContent = t)); logEl.textContent = "Done."; showReport(REPORT); btnC.disabled = false; const nb = book3Card(); b3el.replaceWith(nb); b3el = nb; }
     catch (e) { console.error(e); logEl.textContent = "Could not read the files: " + e.message; }
     btnA.disabled = false;
   };
   const btnA = h("button", { class: "big", onclick: analyze }, "Read and analyze");
+  let b3el = book3Card();
   const btnC = h("button", { class: "big", disabled: !state.school.name && !REPORT, onclick: () => generate("all") }, "Create the 3 files");
   m.append(
     h("h2", {}, "Make the DEDP SIP files: upload, read, create, submit, Book 3"),
@@ -410,7 +423,7 @@ function viewQuick(m) {
         h("button", { class: "ghost", onclick: () => generate("docx") }, "Word only"), h("button", { class: "ghost", onclick: () => generate("xlsx") }, "Excel only"), h("button", { class: "ghost", onclick: () => generate("swot") }, "SWOT only")),
       h("p", { id: "gen-status", class: "muted" }),
       h("p", { class: "muted" }, "Optional: check or change anything in the Edit tabs above (School, Targets, Projects, Narrative, Financial Plan) before creating."))),
-    submitCard(), book3Card());
+    submitCard(), b3el);
   if (REPORT) showReport(REPORT);
   drawList();
 }
@@ -434,11 +447,12 @@ function submitCard() {
 // Step 5: SIP Book 3, after Book 2 is submitted to the Division Office
 function book3Card() {
   const admin = typeof CLOUD !== "undefined" && cloudOn() && CLOUD.user.role === "admin";
-  const ready = !!state.submitted || admin;
+  const ready = !!state.submitted || !!state.fromBook2 || admin;
   const yrs = h("input", { value: state.school.book3_years || "2026–2028", style: "width:120px", onchange: (e) => { state.school.book3_years = e.target.value.trim() || "2026–2028"; save(); } });
   return h("div", { class: "card step" + (ready ? "" : " off") }, h("div", { class: "num" }, "5"), h("div", {}, h("h3", {}, "SIP Book 3"),
     h("p", { class: "muted" }, "The full School Improvement Plan in the Division's Book 3 format (A4, Bookman Old Style 11): cover, acknowledgement, table of contents, DepEd VMV, executive summary, school's current situation, improvement plan, financial plan, SMEA, risk management plan and appendices – written from the same data as Book 2."),
-    ready ? "" : h("p", { class: "warn" }, "Available after Book 2 is submitted to the Division Office (step 4)."),
+    ready ? "" : h("p", { class: "warn" }, "Available after Book 2 is submitted to the Division Office (step 4). Already have your Book 2? Upload its Excel SIP workbook in step 1, click Read and analyze, then come back here."),
+    state.fromBook2 ? h("p", { class: "ok" }, "Using the school's uploaded Book 2.") : "",
     h("div", { class: "row" }, h("label", {}, "Plan years on the cover ", yrs),
       h("button", { class: "big", disabled: !ready, onclick: () => generateBook3() }, "Create Book 3 (Word)")),
     h("p", { id: "b3-status", class: "muted" }),
