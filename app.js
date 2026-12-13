@@ -799,6 +799,8 @@ function viewCredits(m) {
     ${P("Feliciano C. Buenafe Jr., CESO V", "Schools Division Superintendent")}
     ${P("Luz U. Banson, EdD, CESO VI", "Assistant Schools Division Superintendent")}
     ${P("Dr. Mikko Jan D. Lopez", "Senior Education Program Specialist, Planning and Research")}
+    ${P("Floradel P. Jamero", "Division Information Technology Officer")}
+    ${P("The District ICT Coordinators", "Schools Division of Aklan")}
     ${P("Joyce M. Toriaga, PhD", "Public Schools District Supervisor, District of Numancia")}
     ${P("The School Heads and Teachers of the District of Numancia", "for testing the app and sharing their School Improvement Plans")}</div>
   <div class="card"><h3>Designed and developed by</h3>
