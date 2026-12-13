@@ -61,6 +61,7 @@ function rvMergeDup(grid, keys) {
 }
 // ------------------------------------------------------------------ the checks
 function reviewSheets(sheets, opt = {}) {
+  const agg = {}, addA = (code, p) => (agg[code] = agg[code] || []).push(p);
   const out = [], seenT = new Set(), add = (code, p, where) => { const text = RV_BANK[code][2](p); if (seenT.has(text)) return; seenT.add(text); out.push({ code, pri: RV_BANK[code][0], where: where || "", text, on: true }); };
   const sh = (re) => sheets.find((s) => re.test(s.name));
   // ---- 2. format: the parts of the Division template
@@ -77,14 +78,14 @@ function reviewSheets(sheets, opt = {}) {
       if (/^n\/?a$/i.test(rvS(e.base)) && e.t.every((x) => !x || /^n\/?a$/i.test(String(x).split("|").pop()))) continue;
       const yrs = ["2026", "2027", "2028"];
       const missing = yrs.filter((y, k) => !rvS(e.t[k]));
-      if (missing.length && missing.length < 3 || (missing.length === 3 && rvS(e.base) && !/^n\/?a$/i.test(rvS(e.base)))) add("R04", { ind, years: missing }, "Dashboard");
+      if (missing.length && missing.length < 3 || (missing.length === 3 && rvS(e.base) && !/^n\/?a$/i.test(rvS(e.base)))) addA("R04", { ind, years: missing }, "Dashboard");
       const noCount = yrs.filter((y, k) => { const v = rvS(e.t[k]); if (!/%/.test(v)) return false; const n = v.includes("|") ? v.split("|")[0] : ""; return !n || rvNA(n); });
       if (noCount.length) r01.push(ind + (noCount.length < 3 ? ` (${noCount.join(", ")})` : ""));
       yrs.forEach((y, k) => {
         const o = rvS((e.orig || [])[k]).split("|").pop(), t = rvS(e.t[k]).split("|").pop();
         if (!o || rvNA(o) || !t || rvNA(t) || rvS((e.why || [])[k])) return;
         const a = rvNum(o, t), b = rvNum(t, o);
-        if (a !== null && b !== null ? Math.abs(a - b) > 0.01 : o.replace(/\s/g, "").toLowerCase() !== t.replace(/\s/g, "").toLowerCase()) add("R02", { ind, year: y, from: o, to: t }, "Dashboard");
+        if (a !== null && b !== null ? Math.abs(a - b) > 0.01 : o.replace(/\s/g, "").toLowerCase() !== t.replace(/\s/g, "").toLowerCase()) addA("R02", { ind, year: y, from: o, to: t }, "Dashboard");
       });
     }
   }
@@ -111,11 +112,11 @@ function reviewSheets(sheets, opt = {}) {
       if (!pap || rvPlace(pap) || rvPlace(row[pc])) continue;
       const where = `${s.name}`, label = rvShort(ind + (lev && !/all rows/i.test(lev) ? " – " + lev : ""), 100);
       if (/^stop$/i.test(act[1])) stops.push({ pap, ind: label });
-      if (!reason || /^[—–-]+$/.test(reason)) { add("R05", { ind: label, pap: rvShort(pap, 60), act: act[1] }, where); continue; }
+      if (!reason || /^[—–-]+$/.test(reason)) { addA("R05", { ind: label, pap: rvShort(pap, 60), act: act[1] }, where); continue; }
       const words = reason.split(/\s+/).length;
       const generic = /^(for (the )?improvement|to (sustain|continue|improve|maintain)( it)?|needed|necessary|important|effective|helpful|relevant|good|ok|very good|continue|modify|stop)\.?$/i.test(reason);
       const evidence = /\d|%|relevan|align|impact|kpi|feasib|capacit|resource|cost|fund|budget|reach|equity|learner|pupil|teacher|result|gain|data|rate|score|performance|adopt|attendance|low|high|delay|outdated|duplicate/i.test(reason);
-      if (generic || (words < 6 && !/\d/.test(reason) && !evidence)) add("R06", { ind: label, pap: rvShort(pap, 60), reason: rvShort(reason, 70) }, where);
+      if (generic || (words < 6 && !/\d/.test(reason) && !evidence)) addA("R06", { ind: label, pap: rvShort(pap, 60), reason: rvShort(reason, 70) }, where);
     }
   }
 
@@ -149,12 +150,12 @@ function reviewSheets(sheets, opt = {}) {
         if (!full.length || full.every((x) => x === full[0])) continue;
         if (/outcome\s*#|reform agenda|strategic levers/i.test(kpi) && !row[sc]) continue;
         if (ec >= 0 && /\(choose\)/i.test(row[ec])) add("R07", { text: `SWOT, ${ind}: the Existing Strategies cell still reads "(choose)". Please name the PPA.` }, "SWOT Analysis");
-        if (ec >= 0) for (const st of stops) if (rvSame(st.pap, row[ec].replace(/^name of ppa:\s*/i, ""))) add("R15", { pap: st.pap, ind }, "SWOT Analysis");
+        if (ec >= 0) for (const st of stops) if (rvSame(st.pap, row[ec].replace(/^name of ppa:\s*/i, ""))) addA("R15", { pap: st.pap, ind }, "SWOT Analysis");
         const bad = (c, re, num) => { if (c < 0) return ""; for (const x of stmts(row[c])) if (!(re.test(x) && (!num || MEAS.test(x)))) return x; return ""; };
         const bS = bad(sc, /(that|which)\s+led\s+to/i, true), bW = bad(wc, /(that|which)\s+result(ed|s)\s+(to|in)/i, true);
         const bO = bad(oc, /^\s*if\b[\s\S]*\bthen\b/i), bT = bad(tc, /^\s*if\b[\s\S]*\bthen\b/i);
-        if (bS || bW) add("R08", { ind, kinds: [bS && "strengths", bW && "weaknesses"].filter(Boolean), text: rvShort(bS || bW, 100) }, "SWOT Analysis");
-        if (bO || bT) add("R09", { ind, kinds: [bO && "opportunities", bT && "threats"].filter(Boolean), text: rvShort(bO || bT, 100) }, "SWOT Analysis");
+        if (bS || bW) addA("R08", { ind, kinds: [bS && "strengths", bW && "weaknesses"].filter(Boolean), text: rvShort(bS || bW, 100) }, "SWOT Analysis");
+        if (bO || bT) addA("R09", { ind, kinds: [bO && "opportunities", bT && "threats"].filter(Boolean), text: rvShort(bO || bT, 100) }, "SWOT Analysis");
       }
     }
   }
@@ -176,7 +177,7 @@ function reviewSheets(sheets, opt = {}) {
         for (const x of rvS(t).split(/\n+/).map(rvNoNum).filter(Boolean)) {
           let why = "";
           if (JUDGE.test(x)) why = "is a judgmental statement"; else if (GOAL.test(x)) why = "reads as a goal or an activity"; else if (NEED.test(x)) why = "states a need, not the problem";
-          if (why) { add("R10", { ind, kind, text: rvShort(x, 100), why }, "Identification of Challenges"); break; }
+          if (why) { addA("R10", { ind, kind, text: rvShort(x, 100), why }, "Identification of Challenges"); break; }
         }
       };
       if (kc >= 0) test(row[kc], "key");
@@ -201,12 +202,12 @@ function reviewSheets(sheets, opt = {}) {
       if (/^(\d+\.\s*)?(percentage|number|ranking|gender parity|proportion)\b/i.test(rvS(row[dc])) && rvS(row[dc]) === rvS(vc >= 0 ? row[vc] : "")) { ind = rvShort(rvNoNum(row[dc]), 90); continue; }   // an indicator title row
       if (imm && (!rvS(row[0]) || row[0] === imm) && imm.split(/\s+/).length <= 4 && !/[.;\d]/.test(imm)) continue;   // level label row
       if (!d && !v && (imm.split(/\s+/).length <= 4 && !/[.]$/.test(imm) || /^\d+[.)]?$/.test(rvS(imm)))) continue;   // a level label (Kindergarten, Elementary …) or a bare number
-      if (!d) add("R11", { ind, text: `the immediate challenge "${rvShort(imm, 70)}" has no strategic direction. The direction states what the school wants to accomplish.` }, "Strategic Intervention");
-      else if (d.split(/\s+/).length <= 2) add("R11", { ind, text: `the strategic direction "${d}" is too short to say what the school wants to accomplish. State the broad objective (e.g. "Strengthen foundational numeracy from earlier grades").` }, "Strategic Intervention");
-      if (!v) add("R11", { ind, text: `the strategic direction "${rvShort(d, 70)}" has no strategic intervention. The intervention states how it will be done.` }, "Strategic Intervention");
-      else if (v.split(/\s+/).length <= 3) add("R11", { ind, text: `the strategic intervention "${v}" does not say how. State a concrete, measurable action.` }, "Strategic Intervention");
-      else if (d && rvKey(d) === rvKey(v)) add("R11", { ind, text: `the strategic direction and intervention are the same ("${rvShort(d, 60)}"). The direction says what; the intervention says how.` }, "Strategic Intervention");
-      if (pc >= 0) { if (!rvS(p)) add("R11", { ind, text: `the intervention "${rvShort(v || d, 60)}" has no proposed PPA.` }, "Strategic Intervention"); else { const qs = p.split(/\n|;|\s\/\s/).map((x) => x.replace(/^\(under\s*/i, "").replace(/\)$/, "").trim()).filter((x) => x.length > 2); proposed.push(...qs); pcells.push(qs); } }
+      if (!d) addA("R11", { ind, text: `the immediate challenge "${rvShort(imm, 70)}" has no strategic direction. The direction states what the school wants to accomplish.` }, "Strategic Intervention");
+      else if (d.split(/\s+/).length <= 2) addA("R11", { ind, text: `the strategic direction "${d}" is too short to say what the school wants to accomplish. State the broad objective (e.g. "Strengthen foundational numeracy from earlier grades").` }, "Strategic Intervention");
+      if (!v) addA("R11", { ind, text: `the strategic direction "${rvShort(d, 70)}" has no strategic intervention. The intervention states how it will be done.` }, "Strategic Intervention");
+      else if (v.split(/\s+/).length <= 3) addA("R11", { ind, text: `the strategic intervention "${v}" does not say how. State a concrete, measurable action.` }, "Strategic Intervention");
+      else if (d && rvKey(d) === rvKey(v)) addA("R11", { ind, text: `the strategic direction and intervention are the same ("${rvShort(d, 60)}"). The direction says what; the intervention says how.` }, "Strategic Intervention");
+      if (pc >= 0) { if (!rvS(p)) addA("R11", { ind, text: `the intervention "${rvShort(v || d, 60)}" has no proposed PPA.` }, "Strategic Intervention"); else { const qs = p.split(/\n|;|\s\/\s/).map((x) => x.replace(/^\(under\s*/i, "").replace(/\)$/, "").trim()).filter((x) => x.length > 2); proposed.push(...qs); pcells.push(qs); } }
     }
   }
 
@@ -219,11 +220,11 @@ function reviewSheets(sheets, opt = {}) {
     const fkAll = " " + rvS(all).replace(/\(.*?\)/g, " ").replace(/\bproject\b/gi, " ").toLowerCase().replace(/[^a-z0-9ñ]+/g, " ").trim() + " ";
     const funded = (p) => { const k = rvKey(p); const fk = fkAll, acr = rvAcr(p), words = k.split(" ").filter((w) => w.length > 3);
       return g.some((r) => r.some((c) => rvSame(c, p))) || (k.length > 3 && fk.includes(" " + k + " ")) || (acr && fk.includes(" " + acr + " ")) || (words.length >= 2 && words.filter((w) => fk.includes(" " + w + " ")).length / words.length >= 0.7); };
-    for (const cell of pcells) { if (cell.some(funded)) continue; const p = cell[0], k = rvKey(p); if (!k || seen.has(k)) continue; seen.add(k); add("R12", { ppa: rvShort(cell.join("; "), 70) }, "Financial Plan"); }
+    for (const cell of pcells) { if (cell.some(funded)) continue; const p = cell[0], k = rvKey(p); if (!k || seen.has(k)) continue; seen.add(k); addA("R12", { ppa: rvShort(cell.join("; "), 70) }, "Financial Plan"); }
     if (false) for (const p of proposed) { const k = rvKey(p); if (!k || seen.has(k)) continue; seen.add(k);
       const fk = " " + rvKey(all) + " ", acr = rvAcr(p), words = k.split(" ").filter((w) => w.length > 3);
       const inFP = g.some((r) => r.some((c) => rvSame(c, p))) || (k.length > 3 && fk.includes(" " + k + " ")) || (acr && fk.includes(" " + acr + " ")) || (words.length >= 2 && words.filter((w) => fk.includes(" " + w + " ")).length / words.length >= 0.7);
-      if (!inFP) add("R12", { ppa: rvShort(p, 70) }, "Financial Plan"); }
+      if (!inFP) addA("R12", { ppa: rvShort(p, 70) }, "Financial Plan"); }
     if (hr >= 0) {
       const H = g[hr].map(rvS), pcol = H.findIndex((c) => /strateg|ppa|intervention/i.test(c)), ocol = H.findIndex((c) => /expected\s*end\s*output/i.test(c));
       let fy = [];
@@ -244,13 +245,34 @@ function reviewSheets(sheets, opt = {}) {
       }
       for (const b of blocks.values()) {
         const ppaLike = /objective:/i.test(all) ? true : /^(\d+(\.\d+)+\s*)?project\b/i.test(b.name);
-        if (proposed.length && ppaLike && !proposed.some((p) => rvSame(p, b.name)) && /objective:|project/i.test(b.name + all)) add("R13", { ppa: rvShort(b.name, 70) }, "Financial Plan");
-        if (b.noP.size) add("R14", { ppa: rvShort(b.name, 70), what: "physical targets are missing", years: [...b.noP].sort(), n: b.rows }, "Financial Plan");
-        if (b.noF.size) add("R14", { ppa: rvShort(b.name, 70), what: "amounts are missing", years: [...b.noF].sort(), n: b.rows }, "Financial Plan");
-        if (b.obj) add("R16", { ppa: rvShort(b.name, 70), text: rvShort(b.obj, 60) }, "Financial Plan");
+        if (proposed.length && ppaLike && !proposed.some((p) => rvSame(p, b.name)) && /objective:|project/i.test(b.name + all)) addA("R13", { ppa: rvShort(b.name, 70) }, "Financial Plan");
+        if (b.noP.size) addA("R14", { ppa: rvShort(b.name, 70), what: "physical targets are missing", years: [...b.noP].sort(), n: b.rows }, "Financial Plan");
+        if (b.noF.size) addA("R14", { ppa: rvShort(b.name, 70), what: "amounts are missing", years: [...b.noF].sort(), n: b.rows }, "Financial Plan");
+        if (b.obj) addA("R16", { ppa: rvShort(b.name, 70), text: rvShort(b.obj, 60) }, "Financial Plan");
       }
     }
   }
+  // many small findings of one kind become one comment with a list
+  const lst = (xs, k = 20) => { const u = [...new Set(xs)]; return u.slice(0, k).join("; ") + (u.length > k ? `; and ${u.length - k} more` : ""); };
+  const push = (code, where, text) => { if (!seenT.has(text)) { seenT.add(text); out.push({ code, pri: RV_BANK[code][0], where, text, on: true }); } };
+  if (agg.R02) { const by = new Map(); for (const p of agg.R02) (by.get(p.ind) || by.set(p.ind, []).get(p.ind)).push(p);
+    if (by.size <= 5) for (const [ind, ps] of by) push("R02", "Dashboard", `${ind}: target${ps.length > 1 ? "s" : ""} changed with no reason for revision – ${ps.map((p) => `${p.year}: ${p.from} → ${p.to}`).join("; ")}. Keep the approved target${ps.length > 1 ? "s" : ""}, or state the reason in the Reason(s) for Revision column.`);
+    else push("R02", "Dashboard", `Dashboard: ${by.size} indicator row(s) have targets changed from the original with no reason for revision. Keep the approved targets, or state the reason in the Reason(s) for Revision column: ${lst([...by].map(([ind, ps]) => `${ind} (${ps.map((p) => `${p.year}: ${p.from} → ${p.to}`).join(", ")})`), 40)}.`); }
+  if (agg.R08) push("R08", "SWOT Analysis", `SWOT: in ${agg.R08.length} indicator row(s), the ${[...new Set(agg.R08.flatMap((p) => p.kinds))].join(" and ")} do not follow the Division pattern. A strength states a number and "that/which led to" its result; a weakness states a number and "that/which resulted to" its result. Example: "${agg.R08[0].text}". Rows: ${lst(agg.R08.map((p) => p.ind || "—"), 15)}.`);
+  if (agg.R09) push("R09", "SWOT Analysis", `SWOT: in ${agg.R09.length} indicator row(s), the ${[...new Set(agg.R09.flatMap((p) => p.kinds))].join(" and ")} are not written as "If …, then …". Example: "${agg.R09[0].text}". Rows: ${lst(agg.R09.map((p) => p.ind || "—"), 15)}.`);
+  if (agg.R04) push("R04", "Dashboard", `Dashboard: ${agg.R04.length} indicator row(s) have no target for some years from 2026 to 2028 (write NA only if the indicator does not apply): ${lst(agg.R04.map((p) => `${p.ind} (${p.years.join(", ")})`), 15)}.`);
+  if (agg.R05) push("R05", "Stock Taking", `Stock taking: ${agg.R05.length} PAP(s) are marked Stop, Continue or Modify with no reason. Please state the exact reason for each (relevance, impact, feasibility or reach, with data): ${lst(agg.R05.map((p) => `"${p.pap}" – ${p.act}`), 15)}.`);
+  if (agg.R15) push("R15", "SWOT Analysis", `${agg.R15.length} PAP(s) marked Stop in the stock taking still appear under Existing Strategies in the SWOT. Only Continue and Modify PAPs move on to the SWOT: ${lst(agg.R15.map((p) => `"${p.pap}"`), 15)}.`);
+  if (agg.R10) { const g = (w) => agg.R10.filter((p) => p.why === w); for (const [w, say] of [["reads as a goal or an activity", "read as goals or activities"], ["states a need, not the problem", "state needs, not problems"], ["is a judgmental statement", "are judgmental statements"]]) { const xs = g(w); if (xs.length) push("R10", "Identification of Challenges", `Challenges: ${xs.length} key or immediate challenge(s) ${say}. Write each as a problem – the condition, the specific area and the group affected (e.g. "Limited school-based coaching for Grade 4–6 teachers"). Examples: ${lst(xs.map((p) => `"${p.text}"`), 8)}.`); } }
+  if (agg.R11) { const kinds = [[/^the immediate challenge .* has no strategic direction/, "have no strategic direction (what the school wants to accomplish)"], [/^the strategic direction .* too short/, "have a strategic direction too short to say what the school wants to accomplish"], [/has no strategic intervention/, "have no strategic intervention (how it will be done)"], [/does not say how/, "have an intervention that does not say how – state a concrete, measurable action"], [/are the same/, "repeat the direction as the intervention – the direction says what; the intervention says how"], [/has no proposed PPA/, "have no proposed PPA"]];
+    for (const [re, say] of kinds) { const xs = agg.R11.filter((p) => re.test(p.text)); if (xs.length) push("R11", "Strategic Intervention", `Strategic directions and interventions: ${xs.length} row(s) ${say}: ${lst(xs.map((p) => p.ind + ((p.text.match(/"([^"]+)"/) || [])[1] ? ` ("${(p.text.match(/"([^"]+)"/) || [])[1]}")` : "")), 10)}.`); } }
+  if (agg.R12) push("R12", "Financial Plan", `${agg.R12.length} proposed PPA(s) in the Strategic Intervention are not in the financial plan. Please add each with its outputs, physical and financial targets for 2026–2028: ${lst(agg.R12.map((p) => p.ppa))}.`);
+  if (agg.R06) push("R06", "Stock Taking", `Stock taking: the reasons given for ${agg.R06.length} PAP(s) are too general. Please state the exact reason for each, based on relevance, impact, feasibility or reach, with data where possible: ${lst(agg.R06.map((p) => `"${p.pap}" (${rvShort(p.ind, 50)})`), 15)}.`);
+  if (agg.R13) push("R13", "Financial Plan", `${agg.R13.length} PPA(s) are in the financial plan but no strategic intervention proposes them. Please link each to a strategy or remove it: ${lst(agg.R13.map((p) => p.ppa))}.`);
+  const r14p = (agg.R14 || []).filter((p) => /physical/.test(p.what)), r14f = (agg.R14 || []).filter((p) => !/physical/.test(p.what));
+  if (r14p.length) push("R14", "Financial Plan", `Financial plan: physical targets for 2026–2028 are missing for ${r14p.length} PPA(s): ${lst(r14p.map((p) => p.ppa))}. Please complete them.`);
+  if (r14f.length) push("R14", "Financial Plan", `Financial plan: amounts for 2026–2028 are missing for ${r14f.length} PPA(s): ${lst(r14f.map((p) => p.ppa))}. Please complete them.`);
+  if (agg.R16) push("R16", "Financial Plan", `Financial plan: the objective of ${agg.R16.length} PPA(s) only says "As stated in …": ${lst(agg.R16.map((p) => p.ppa))}. Please state each objective, taken from its strategic direction.`);
   return out.sort((a, b) => a.pri - b.pri);
 }
 
@@ -288,7 +310,7 @@ async function pdfToSheets(file, log) {
     chars += items.reduce((a, it) => a + it.s.length, 0);
     const g = await pageGraphics(page, lib, false);
     const { tables, body: b } = pageTables(items, g.H, g.V);
-    if (p <= 3) body.push(...parasOf(b));
+    if (p <= 3) body.push(items.map((it) => it.s).join(" "));
     const ptxt = items.map((it) => it.s).join(" ");
     if (fpText !== null && fpText.open && /PPA\s*DIRECTORY|ANNUAL\s*IMPLEMENTATION\s*PLAN|SCHOOL\s*MONITORING|RISK\s*MANAGEMENT/i.test(ptxt.slice(0, 400))) fpText.open = false;
     if (fpText !== null && fpText.open) fpText.push(ptxt);
@@ -322,7 +344,16 @@ async function reviewPdf(file, log) {
   if (!chars) throw new Error("This PDF has no text (a scanned picture). Ask the school for the Excel workbook or a PDF saved from Excel.");
   let sc = rvSchoolOf(sheets);
   if (!sc.id) { const t = body.join(" "); const m = t.match(/School ID\s*:?\s*(\d{6})/i) || file.name.match(/\b(\d{6})\b/); if (m) sc = { id: m[1], name: "" }; }
-  if (!sc.name && sc.id && typeof AKLAN_SCHOOLS !== "undefined") { const k = AKLAN_SCHOOLS.find((x) => x[0] === sc.id); if (k) sc.name = k[1]; }
+  if (typeof AKLAN_SCHOOLS !== "undefined") {
+    const nz = (t) => " " + rvS(t).toLowerCase().replace(/[^a-z0-9ñ]+/g, " ").trim() + " ";
+    if (!sc.id) { const m = file.name.match(/\b(\d{6})\b/); if (m && AKLAN_SCHOOLS.some((x) => x[0] === m[1])) sc.id = m[1]; }
+    if (!sc.id) {   // the school's name on the cover, the first pages or the file name (longest match wins)
+      const hay = nz(body.join(" ") + " " + file.name.replace(/[_-]+/g, " "));
+      let best = null; for (const x of AKLAN_SCHOOLS) { const k = nz(x[1].replace(/\s*\(.*?\)/g, "")); if (k.length > 8 && hay.includes(k) && (!best || k.length > best[1])) best = [x, k.length]; }
+      if (best) sc = { id: best[0][0], name: best[0][1] };
+    }
+    if (sc.id && !sc.name) { const k = AKLAN_SCHOOLS.find((x) => x[0] === sc.id); if (k) sc.name = k[1]; }
+  }
   const found = [...new Set(sheets.map((x) => x.name.replace(/ \(p\d+\)$/, "")))];
   const items = reviewSheets(sheets, { pdf: true });
   return { school: { id: sc.id, name: sc.name || file.name.replace(/\.pdf$/i, "") }, file: file.name, items, pdf: { pages, found } };
@@ -355,59 +386,149 @@ async function reviewDocx(rv) {
   return Packer.toBlob(d);
 }
 
+// ------------------------------------------------------------------ the reviewer's name and position, from the account
+function rvSigner() {
+  try { const s = JSON.parse(localStorage.getItem("rvSigner") || "null"); if (s && s.by) return s; } catch (e) {}
+  const raw = (CLOUD.user && CLOUD.user.name) || "";
+  const [n, ...rest] = raw.split(",");
+  const pos = rest.join(",").trim().replace(/\bSEPS\b/, "Senior Education Program Specialist");
+  return { by: (n || "").trim(), byPos: pos };
+}
+const rvFileName = (rv, tail) => `${rv.school.id ? rv.school.id + " " : ""}${rv.school.name || rv.file || "School"}`.replace(/[^\p{L}\p{N} ._-]/gu, "").replace(/\s+/g, " ").trim() + tail;
+
+// ------------------------------------------------------------------ the school's PDF returned with the comments on top
+async function pdfLibOut() { if (!window.PDFLib) await loadScript(libPath("pdf-lib.min.js")); return window.PDFLib; }
+const rvAnsi = (t) => String(t ?? "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/…/g, "...").replace(/₱/g, "PHP ").replace(/•/g, "-").replace(/[^\x20-\x7E -ÿ]/g, "");
+async function reviewedPdf(rv) {
+  const { PDFDocument, StandardFonts, rgb } = await pdfLibOut();
+  const out = await PDFDocument.create();
+  const F = await out.embedFont(StandardFonts.TimesRoman), B = await out.embedFont(StandardFonts.TimesRomanBold), I = await out.embedFont(StandardFonts.TimesRomanItalic);
+  const W = 595.28, H = 841.89, M = 56, navy = rgb(0.12, 0.22, 0.39), red = rgb(0.75, 0, 0);
+  let page = out.addPage([W, H]), y = H - M;
+  const newPage = () => { page = out.addPage([W, H]); y = H - M; };
+  const wrap = (t, f, s, w) => { const lines = []; let cur = ""; for (const word of rvAnsi(t).split(/\s+/).filter(Boolean)) { const nx = cur ? cur + " " + word : word; if (f.widthOfTextAtSize(nx, s) > w && cur) { lines.push(cur); cur = word; } else cur = nx; } if (cur) lines.push(cur); return lines; };
+  const text = (t, o = {}) => {
+    const f = o.f || F, s = o.s || 11, x0 = M + (o.indent || 0), w = W - M - x0, lh = s * 1.3;
+    const lines = wrap(t, f, s, w - (o.hang || 0));
+    lines.forEach((ln, i) => {
+      if (y - lh < M) newPage();
+      const x = o.center ? (W - f.widthOfTextAtSize(ln, s)) / 2 : x0 + (i ? o.hang || 0 : 0);
+      page.drawText(ln, { x, y: y - s, size: s, font: f, color: o.color || rgb(0, 0, 0) });
+      y -= lh;
+    });
+    y -= o.after ?? 4;
+  };
+  const on = rv.items.filter((x) => x.on), picks = (rv.picks || []).filter((x) => x.on && rvS(x.text));
+  const date = new Date(rv.at || Date.now()).toLocaleDateString("en-PH", { year: "numeric", month: "long", day: "numeric" });
+  text("SCHOOLS DIVISION OF AKLAN - PLANNING AND RESEARCH", { f: B, s: 11, center: true, color: navy, after: 2 });
+  text("REVIEW OF BOOK 2: DEDP-ALIGNED SCHOOL IMPROVEMENT PLAN 2026-2028", { f: B, s: 13, center: true, color: navy, after: 12 });
+  text(`School: ${rv.school.name || rv.file}${rv.school.id ? " (School ID " + rv.school.id + ")" : ""}`, { f: B });
+  text(`Date reviewed: ${date}`);
+  text(`Items to fix: ${on.length + picks.length}`, { f: B, color: red, after: 10 });
+  let n = 0;
+  for (const pr of [1, 2, 3]) {
+    const xs = on.filter((x) => x.pri === pr);
+    text(`${pr}. ${RV_PRI[pr]}`, { f: B, s: 12, color: navy, after: 4 });
+    if (!xs.length) text("No item to fix.", { f: I, indent: 18, after: 8 });
+    xs.forEach((x) => text(`${++n}. ${x.text}`, { indent: 18, hang: 16, after: 5 }));
+    y -= 6;
+  }
+  if (picks.length) { text("Other comments", { f: B, s: 12, color: navy, after: 4 }); picks.forEach((x) => text(`${++n}. ${x.text}`, { indent: 18, hang: 16, after: 5 })); y -= 6; }
+  if (rvS(rv.remarks)) text(`Remarks: ${rv.remarks}`, { after: 10 });
+  text("Please fix the items above and resubmit your Book 2. Your submitted file follows this page.", { f: I, after: 22 });
+  text("Reviewed by:", { after: 22 });
+  text(rvS(rv.by).toUpperCase(), { f: B, after: 0 });
+  text(rv.byPos || "", {});
+  // the school's own pages, with a small stamp on the first one
+  const src = await PDFDocument.load(new Uint8Array(await rv.src.arrayBuffer()), { ignoreEncryption: true });
+  const pages = await out.copyPages(src, src.getPageIndices());
+  pages.forEach((p, i) => {
+    out.addPage(p);
+    if (i === 0) { const sz = p.getSize(), t = rvAnsi(`Reviewed - SDO Aklan, Planning and Research, ${date} (${on.length + picks.length} items to fix)`); p.drawText(t, { x: Math.max(10, sz.width - F.widthOfTextAtSize(t, 8) - 18), y: sz.height - 14, size: 8, font: B, color: red }); }
+  });
+  return new Blob([await out.save()], { type: "application/pdf" });
+}
+async function reviewOut(rv) { return rv.src && /\.pdf$/i.test(rv.src.name || "") ? { blob: await reviewedPdf(rv), name: rvFileName(rv, " - Book 2 reviewed.pdf") } : { blob: await reviewDocx(rv), name: rvFileName(rv, " - Book 2 review comments.docx") }; }
+async function reviewZip() {
+  const z = new JSZip(), ok = RVW.list.filter((r) => !r.error);
+  for (const rv of ok) { const o = await reviewOut(rv); z.file(o.name, o.blob); }
+  const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("Reviews");
+  ws.columns = [{ header: "School ID", width: 11 }, { header: "School", width: 46 }, { header: "File submitted", width: 44 }, { header: "Items to fix", width: 12 }, { header: "Targets & stock-taking", width: 14 }, { header: "Format", width: 10 }, { header: "Financial plan", width: 12 }, { header: "Reviewed on", width: 14 }];
+  ws.getRow(1).font = { bold: true };
+  for (const rv of RVW.list) { const on = rv.error ? [] : rv.items.filter((x) => x.on); const c = (p) => on.filter((x) => x.pri === p).length;
+    ws.addRow([rv.school.id || "", rv.school.name || "", rv.file || "", rv.error ? "Could not read: " + rv.error : on.length + (rv.picks || []).filter((x) => x.on).length, c(1), c(2), c(3), new Date(rv.at).toLocaleDateString()]); }
+  z.file("Review summary.xlsx", await wb.xlsx.writeBuffer());
+  return z.generateAsync({ type: "blob" });
+}
+
 // ------------------------------------------------------------------ the page
 const RVW = { list: [], idx: 0 };
 function viewReview(m) {
   const admin = cloudOn() && CLOUD.user && CLOUD.user.role === "admin";
   m.append(h("h2", {}, admin ? "Division review of Book 2" : "Check my Book 2 against the Division review"),
-    h("p", { class: "muted" }, "Checks follow the Division's priorities: (1) targets and stock-taking, (2) format – SWOT, challenges, strategic directions and interventions, (3) the financial plan and its alignment with the strategic interventions. Every comment comes from a fixed comment bank; nothing is sent outside your browser."));
+    h("p", { class: "muted" }, admin ? "Upload the schools' Book 2 PDFs (several at once). Untick any comment you do not want to send, then download the reviewed PDFs: each is the school's own PDF with your comments on the first page." :
+      "Checks follow the Division's priorities: (1) targets and stock-taking, (2) format – SWOT, challenges, strategic directions and interventions, (3) the financial plan. Fix what it lists before you submit."));
   const box = h("div", {});
-  const btns = h("p", {},
-    h("button", { onclick: async (e) => { e.target.disabled = true; box.innerHTML = "<p class='muted'>Checking the open school's Book 2…</p>"; try { const rv = await reviewOpenDraft(); rvStart([rv]); } catch (er) { box.innerHTML = ""; box.append(h("p", { class: "err" }, "Could not check: " + er.message)); } e.target.disabled = false; drawRv(box); } },
-      admin ? `Review the open school (${state.school.short || state.school.name || "none"})` : "Check my Book 2"));
+  const btns = h("p", {});
   if (admin) {
-    const inp = h("input", { type: "file", accept: ".xlsx,.xlsm,.xls,.pdf", multiple: true, style: "display:none", onchange: async () => {
-      const fs = [...inp.files]; if (!fs.length) return; box.innerHTML = `<p class='muted'>Checking ${fs.length} workbook(s)…</p>`;
-      const list = []; for (const f of fs) { try { list.push(await reviewFile(f)); } catch (er) { list.push({ school: { name: f.name, id: "" }, file: f.name, items: [], error: er.message }); } }
+    const inp = h("input", { type: "file", accept: ".pdf,.xlsx,.xlsm,.xls", multiple: true, style: "display:none", onchange: async () => {
+      const fs = [...inp.files]; if (!fs.length) return;
+      const list = [];
+      for (const [i, f] of fs.entries()) { box.innerHTML = `<p class='muted'>Checking ${i + 1} of ${fs.length}: ${f.name}…</p>`; try { const rv = await reviewFile(f); rv.src = f; list.push(rv); } catch (er) { list.push({ school: { name: f.name, id: "" }, file: f.name, items: [], error: er.message }); } }
       rvStart(list); drawRv(box); inp.value = ""; } });
-    btns.append(" ", h("button", { onclick: () => inp.click() }, "Upload submitted Book 2 (Excel or PDF)"), inp);
+    btns.append(h("button", { onclick: () => inp.click() }, "Upload submitted Book 2 (PDF or Excel)"), inp, " ");
   }
+  btns.append(h("button", { class: admin ? "ghost" : "", onclick: async (e) => { e.target.disabled = true; box.innerHTML = "<p class='muted'>Checking the open school's Book 2…</p>"; try { const rv = await reviewOpenDraft(); rvStart([rv]); } catch (er) { box.innerHTML = ""; box.append(h("p", { class: "err" }, "Could not check: " + er.message)); } e.target.disabled = false; drawRv(box); } },
+    admin ? `Check the open school (${state.school.short || state.school.name || "none"})` : "Check my Book 2"));
   m.append(btns, box);
   if (RVW.list.length) drawRv(box);
 }
 function rvStart(list) {
-  for (const rv of list) { rv.at = Date.now(); rv.by = (CLOUD.user && CLOUD.user.name) || ""; rv.byPos = ""; rv.picks = RV_PICK.map(([code, text]) => ({ code, text, on: false })); rv.remarks = ""; }
+  const sg = rvSigner();
+  for (const rv of list) { rv.at = Date.now(); rv.by = sg.by; rv.byPos = sg.byPos; rv.picks = RV_PICK.map(([code, text]) => ({ code, text, on: false })); rv.remarks = ""; }
   RVW.list = list; RVW.idx = 0;
 }
 function drawRv(box) {
   box.innerHTML = "";
   if (!RVW.list.length) return;
   const admin = cloudOn() && CLOUD.user && CLOUD.user.role === "admin";
-  if (RVW.list.length > 1) box.append(h("p", {}, "Workbook: ", h("select", { onchange: (e) => { RVW.idx = +e.target.value; drawRv(box); } },
-    ...RVW.list.map((r, i) => h("option", { value: i, selected: i === RVW.idx }, `${r.school.name || r.file} (${r.items.length} items)`)))));
+  const ok = RVW.list.filter((r) => !r.error);
+  // all schools at a glance, and one click for every reviewed file
+  if (admin) {
+    const t = h("table", {}, h("tr", {}, h("th", {}, "School"), h("th", {}, "Items"), h("th", {}, "")));
+    RVW.list.forEach((r, i) => t.append(h("tr", { class: i === RVW.idx ? "cur" : "" }, h("td", {}, `${r.school.name || r.file}${r.school.id ? " (" + r.school.id + ")" : ""}`),
+      h("td", {}, r.error ? "could not read" : String(r.items.filter((x) => x.on).length)), h("td", {}, i === RVW.idx ? h("b", {}, "open") : h("button", { class: "tiny", onclick: () => { RVW.idx = i; drawRv(box); } }, "Open")))));
+    const sg = h("span", { class: "muted" }, ` Signed as ${RVW.list[0].by || "—"}${RVW.list[0].byPos ? ", " + RVW.list[0].byPos : ""} `);
+    const change = h("button", { class: "tiny ghost", onclick: () => { const by = prompt("Reviewer's name:", RVW.list[0].by) ; if (by === null) return; const byPos = prompt("Position:", RVW.list[0].byPos); if (byPos === null) return; localStorage.setItem("rvSigner", JSON.stringify({ by, byPos })); RVW.list.forEach((r) => { r.by = by; r.byPos = byPos; }); drawRv(box); } }, "change");
+    box.append(h("div", { class: "card" }, h("p", {},
+      h("button", { onclick: async (e) => { e.target.disabled = true; e.target.textContent = "Preparing…"; try { download(await reviewZip(), `Book 2 reviews ${new Date().toISOString().slice(0, 10)} (${ok.length} schools).zip`); } catch (er) { toast("Could not prepare: " + er.message, true); } e.target.disabled = false; e.target.textContent = `Download all reviewed files (${ok.length})`; } }, `Download all reviewed files (${ok.length})`), sg, change),
+      h("p", { class: "muted" }, "One zip: each school's reviewed PDF (its own PDF with your comments on the first page) and a Review summary.xlsx list. Upload the PDFs to the shared “Returned” folder in Drive."), t));
+  }
   const rv = RVW.list[RVW.idx];
   if (rv.error) { box.append(h("p", { class: "err" }, `${rv.file}: ${rv.error}`)); return; }
   const cnt = (p) => rv.items.filter((x) => x.pri === p).length;
-  box.append(h("div", { class: "card" }, h("p", {}, h("b", {}, rv.school.name || rv.file || "School"), rv.school.id ? ` • School ID ${rv.school.id}` : ""),
-    h("p", {}, `${rv.items.length} item(s) to check: ${cnt(1)} on targets and stock-taking, ${cnt(2)} on format, ${cnt(3)} on the financial plan.`)));
+  box.append(h("div", { class: "card" }, h("p", {}, h("b", {}, rv.school.name || rv.file || "School"), rv.school.id ? ` • School ID ${rv.school.id}` : "", rv.file ? h("span", { class: "muted" }, ` • ${rv.file}`) : ""),
+    h("p", {}, `${rv.items.length} item(s) found: ${cnt(1)} on targets and stock-taking, ${cnt(2)} on format, ${cnt(3)} on the financial plan. All are ticked; untick what should not be sent.`),
+    rv.pdf && rv.pdf.found ? h("p", { class: "muted" }, `PDF: ${rv.pdf.pages} pages; parts read: ${rv.pdf.found.filter((x) => !/\(text\)/.test(x)).join(", ") || "none"}.`) : ""));
   for (const pr of [1, 2, 3]) {
     const xs = rv.items.filter((x) => x.pri === pr);
     const card = h("div", { class: "card" }, h("h3", {}, `${pr}. ${RV_PRI[pr]} (${xs.length})`));
     if (!xs.length) card.append(h("p", { class: "muted" }, "Nothing found."));
     xs.forEach((x) => card.append(h("div", { class: "rv-item" },
       h("label", {}, h("input", { type: "checkbox", checked: x.on, onchange: (e) => { x.on = e.target.checked; } }), ` ${x.code} • ${RV_BANK[x.code][1]} • ${x.where}`),
-      h("textarea", { rows: 2, style: "width:100%", oninput: (e) => { x.text = e.target.value; } }, x.text))));
+      h("textarea", { rows: Math.min(10, Math.ceil(x.text.length / 140) + 1), style: "width:100%", oninput: (e) => { x.text = e.target.value; } }, x.text))));
     box.append(card);
   }
   if (admin) {
-    const pc = h("div", { class: "card" }, h("h3", {}, "Comments that need the reviewer's judgment"), h("p", { class: "muted" }, "Tick the ones that apply and fill in the blanks in { }."));
+    const pc = h("details", { class: "card" }, h("summary", {}, "More comments that need your judgment (optional)"), h("p", { class: "muted" }, "Tick the ones that apply and fill in the blanks in { }."));
     rv.picks.forEach((x) => pc.append(h("div", { class: "rv-item" }, h("label", {}, h("input", { type: "checkbox", checked: x.on, onchange: (e) => { x.on = e.target.checked; } }), " " + x.code),
-      h("textarea", { rows: 2, style: "width:100%", oninput: (e) => { x.text = e.target.value; } }, x.text))));
-    pc.append(h("p", {}, "Remarks:"), h("textarea", { rows: 3, style: "width:100%", oninput: (e) => { rv.remarks = e.target.value; } }, rv.remarks || ""),
-      h("p", {}, "Reviewed by: ", h("input", { value: rv.by, oninput: (e) => { rv.by = e.target.value; } }), " Position: ", h("input", { value: rv.byPos, placeholder: "e.g. Senior Education Program Specialist", oninput: (e) => { rv.byPos = e.target.value; } })));
+      h("textarea", { rows: Math.min(10, Math.ceil(x.text.length / 140) + 1), style: "width:100%", oninput: (e) => { x.text = e.target.value; } }, x.text))));
+    pc.append(h("p", {}, "Remarks:"), h("textarea", { rows: 3, style: "width:100%", oninput: (e) => { rv.remarks = e.target.value; } }, rv.remarks || ""));
     box.append(pc);
   }
-  const act = h("p", {}, h("button", { onclick: async () => download(await reviewDocx(rv), `${(rv.school.name || "School").replace(/[^\p{L}\p{N} ._-]/gu, "")} - Book 2 review comments.docx`) }, "Download the comments (Word)"));
+  const act = h("p", {});
+  if (rv.src && /\.pdf$/i.test(rv.src.name || "")) act.append(h("button", { onclick: async () => { const o = await reviewOut(rv); download(o.blob, o.name); } }, "Download this school's reviewed PDF"), " ");
+  act.append(h("button", { class: rv.src ? "ghost" : "", onclick: async () => download(await reviewDocx(rv), rvFileName(rv, " - Book 2 review comments.docx")) }, "Comments only (Word)"));
   if (admin && rv.fromDraft && CUR.startsWith("c_")) act.append(" ", h("button", { onclick: () => {
     state.review = { at: Date.now(), by: rv.by, byPos: rv.byPos, remarks: rv.remarks, items: rv.items.filter((x) => x.on).map((x) => ({ pri: x.pri, code: x.code, text: x.text })), picks: rv.picks.filter((x) => x.on).map((x) => ({ code: x.code, text: x.text })) };
     save(); toast("Comments saved to the school's account. The school will see them when it signs in.");
