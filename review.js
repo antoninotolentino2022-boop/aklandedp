@@ -296,7 +296,7 @@ async function reviewFile(file) {
 // filled across and down as in the Excel reader. Each table is classed by its header; a table with no header that has the
 // same column lines as the one before it (the next page) continues it.
 const RV_TYPES = [["Dashboard", (t) => /\bKPIs?\b/.test(t) && /BASELINE/i.test(t)], ["Strategic Intervention", (t) => /strategic\s*direction/i.test(t)],
-  ["Identification of Challenge", (t) => /key\s*(major)?\s*challenges/i.test(t) && /immediate/i.test(t)], ["Financial Plan", (t) => /expected\s*end\s*output/i.test(t)],
+  ["Identification of Challenge", (t) => /key\s*(major)?\s*challenges/i.test(t) && /immediate/i.test(t)], ["Financial Plan", (t) => /expected\s*end\s*output/i.test(t)], ["PPA Directory", (t) => /\bacronym/i.test(t) && /\bPPA\b/.test(t)],
   ["SWOT Analysis", (t) => /strengths/i.test(t) && /opportunit/i.test(t) && /(existing|kpi|pillar|indicator)/i.test(t)], ["SWOT MATRIX", (t) => /strengths/i.test(t) && /weakness/i.test(t)],
   ["Stock Taking", (t) => /\baction\b/i.test(t) && /reason|justification/i.test(t)]];
 async function pdfToSheets(file, log) {
@@ -338,6 +338,23 @@ async function pdfToSheets(file, log) {
   }
   if (fpText) sheets.push({ name: "Financial Plan (text)", grid: [[fpText.join(" ")]] });   // every page from the financial plan on, for finding PPA names
   return { sheets, body, chars, pages: pdf.numPages };
+}
+// a Book 2 PDF as workbook sheets (one sheet per part, pages joined), for reading it back into the app
+async function book2SheetsFromPdf(file, log) {
+  const { sheets, body } = await pdfToSheets(file, log);
+  const by = new Map();
+  for (const s of sheets) { if (/\(text\)/.test(s.name)) continue; const n = s.name.replace(/ \(p\d+\)$/, ""); if (!by.has(n)) by.set(n, { name: n, grid: [] }); by.get(n).grid.push(...s.grid); }
+  const out = [...by.values()];
+  const fixW = (t) => rvS(t).replace(/\b(which|that)(led|resulted)\b/gi, "$1 $2");
+  for (const sh of out) {
+    sh.grid = sh.grid.map((r) => r.map(fixW));
+    if (/swot analysis/i.test(sh.name)) sh.grid = rvMergeDup(sh.grid, [0, 1]);
+    else if (/stock taking/i.test(sh.name) || /challenge|strategic intervention/i.test(sh.name)) sh.grid = rvMergeDup(sh.grid, [1]);
+  }
+  const has = (re) => out.some((x) => re.test(x.name));
+  const parts = [/stock taking/i, /identification of challenge/i, /strategic intervention/i, /swot analysis/i].filter(has).length;
+  const dash = out.find((x) => /^dashboard$/i.test(x.name)), revised = dash && dash.grid.slice(0, 8).flat().some((c) => /^revised$/i.test(rvS(c)));
+  return { sheets: out, body, isBook2: !!dash && revised && parts >= 3 };
 }
 async function reviewPdf(file, log) {
   const { sheets, body, chars, pages } = await pdfToSheets(file, log);
@@ -545,5 +562,89 @@ function reviewCard() {
   const ol = h("ol", {}); all.forEach((x) => ol.append(h("li", {}, x.text))); card.append(ol);
   if (r.remarks) card.append(h("p", {}, h("b", {}, "Remarks: "), r.remarks));
   card.append(h("button", { class: "tiny", onclick: async () => download(await reviewDocx({ school: { name: state.school.name, id: state.school.id }, at: r.at, by: r.by, byPos: r.byPos, remarks: r.remarks, items: r.items.map((x) => ({ ...x, on: true })), picks: (r.picks || []).map((x) => ({ ...x, on: true })) }), `${state.school.short || "School"} - Book 2 review comments.docx`) }, "Download as Word"));
+  return card;
+}
+
+// ------------------------------------------------------------------ corrections: a checked Book 2 PDF read back and fixed
+// Fixes what rules can fix (SWOT pattern, If-then, challenges as problems, directions and interventions, PPAs, financial plan
+// links) and lists what only the school can supply (missing targets, amounts, exact stock-taking reasons).
+function applyDivisionFixes() {
+  const fixed = [], todo = [], nm = (c) => (state.ppas.find((p) => p.code === c) || {}).name || "";
+  const lead = (g) => rvShort(g.items[0].title.replace(/\s*:\s*$/, ""), 70);
+  const okS = (t) => /(that|which)\s+led\s+to/i.test(t) && /\d|functional|available|satisfactory|outstanding/i.test(t);
+  const okW = (t) => /(that|which)\s+result(ed|s)\s+(to|in)/i.test(t) && /\d|functional|available|satisfactory|outstanding|not|no\b/i.test(t);
+  const okIf = (t) => /^\s*if\b[\s\S]*\bthen\b/i.test(t);
+  const GOAL = /^(strengthen|improve|enhance|intensify|increase|raise|conduct|hold|organize|implement|provide|establish|develop|create|adopt|use|utilize|train|monitor|ensure|sustain|maintain|continue|promote|encourage)\s+(.+)$/i;
+  const asProblem = (t) => {
+    let x = rvS(t).replace(/\.$/, ""), m;
+    if ((m = x.match(GOAL))) { const v = m[1].toLowerCase(), rest = m[2]; x = (/^(increase|raise)$/.test(v) ? "Low " : /^(strengthen|improve|enhance|intensify)$/.test(v) ? "Limited " : "Lack of ") + rest; }
+    else if (/\bneeds? to\b/i.test(x)) x = x.replace(/\bneeds? to\b/i, "does not yet");
+    else if (/\bneeds?\b/i.test(x)) x = x.replace(/\bneed\b/i, "lack").replace(/\bneeds\b/i, "lacks");
+    else if (/\bmust be\b/i.test(x)) x = x.replace(/\bmust be\b/i, "are not always");
+    else if (/\b(must|should|have to|has to)\b/i.test(x)) x = x.replace(/\b(must|should|have to|has to)\b/i, "do not yet");
+    else return null;
+    return x.charAt(0).toUpperCase() + x.slice(1) + ".";
+  };
+  const JUDGE = /\b(incompetent|lazy|uncooperative|irresponsible|not supportive|unsupportive|careless|negligent|undisciplined|indifferent)\b/i;
+  for (const g of narrGroups()) {
+    const id = g.items[0].id, n = state.narr[id]; if (!n) continue;
+    const st = typeof starterFor === "function" ? starterFor(g) : null, ind = lead(g);
+    // SWOT
+    if (n.swot) {
+      if (n.swot.S && !okS(n.swot.S) && st && st.swot.S) { n.swot.S = st.swot.S; fixed.push(`${ind}: strength rewritten to the Division pattern (a number + "which led to").`); }
+      if (n.swot.W && !okW(n.swot.W) && st && st.swot.W) { n.swot.W = st.swot.W; fixed.push(`${ind}: weakness rewritten to the Division pattern (a number + "which resulted to").`); }
+      if (n.swot.O && !okIf(n.swot.O) && st && st.swot.O) { n.swot.O = st.swot.O; fixed.push(`${ind}: opportunity rewritten as "If …, then …".`); }
+      if (n.swot.T && !okIf(n.swot.T) && st && st.swot.T) { n.swot.T = st.swot.T; fixed.push(`${ind}: threat rewritten as "If …, then …".`); }
+      if (st && st.swot.est) n.swot.est = st.swot.est;
+      if (/\(choose\)/.test(n.swot.ppa || "") || !rvS(n.swot.ppa)) { const c = n.strat.map((x) => x[2]).find(Boolean) || (st && st.strat.map((x) => x[2]).find(Boolean)); if (c) { n.swot.ppa = "Name of PPA: " + nm(c); fixed.push(`${ind}: SWOT "Name of PPA" filled in (${nm(c)}).`); } }
+    }
+    // challenges
+    const fixCh = (t, kind) => { if (!rvS(t)) return t; if (JUDGE.test(t)) { todo.push(`${ind}: the ${kind} challenge "${rvShort(t, 70)}" is judgmental – rewrite it with facts.`); return t; } const p = /^(strengthen|improve|enhance|intensify|increase|raise|conduct|hold|organize|implement|provide|establish|develop|create|adopt|use|utilize|train|monitor|ensure|sustain|maintain|continue|promote|encourage)\b/i.test(rvS(t)) || /\b(need|needs|must|should|have to|has to)\b/i.test(t) ? asProblem(t) : null; if (p) { fixed.push(`${ind}: ${kind} challenge rewritten as a problem ("${rvShort(p, 70)}").`); return p; } return t; };
+    n.key = fixCh(n.key, "key");
+    n.imm = n.imm.map((x) => fixCh(x, "immediate"));
+    // directions, interventions, PPAs
+    n.strat = n.imm.map((x, k) => {
+      const sx = n.strat[k] || ["", "", ""]; let [d, v, c] = sx;
+      const sd = st && st.strat[k] ? st.strat[k] : st && st.strat[0];
+      if (rvS(x) && (!rvS(d) || rvS(d).split(/\s+/).length <= 2) && sd && sd[0]) { d = sd[0]; fixed.push(`${ind}: strategic direction ${rvS(sx[0]) ? "rewritten" : "added"} – what the school wants to accomplish ("${rvShort(d, 60)}").`); }
+      if (!c) { c = (sd && sd[2]) || (st && st.strat.map((q) => q[2]).find(Boolean)) || ""; if (c) fixed.push(`${ind}: proposed PPA added (${nm(c)}).`); }
+      if (rvS(x) && !rvS(v) && sd && sd[1]) { v = sd[1]; fixed.push(`${ind}: strategic intervention added ("${rvShort(v, 60)}").`); }
+      else if (rvS(v) && rvS(v).split(/\s+/).length <= 3 && c) { v = rvS(v).replace(/\.$/, "") + `, through the ${nm(c)}, monitored at each quarterly SMEA.`; fixed.push(`${ind}: strategic intervention expanded to say how ("${rvShort(v, 70)}").`); }
+      return [d, v, c];
+    });
+    // stock taking: what only the school knows
+    for (const x of n.stock) if (x[1] && !/^none$/i.test(rvS(x[1])) && !rvS(x[2]).replace(/[—-]/g, "")) todo.push(`${ind}: give the exact reason for "${rvShort(x[1], 50)}" (${x[0]}) in the stock taking.`);
+  }
+  // financial plan: every proposed PPA funded
+  const used = new Set(); for (const g of narrGroups()) { const n = state.narr[g.items[0].id]; if (n) n.strat.forEach((x, k) => { if (n.imm[k] && x[2]) used.add(x[2]); }); }
+  const funded = new Set(state.fin.map((e) => e[2]).filter(Boolean));
+  for (const c of used) if (!funded.has(c)) {
+    const g = narrGroups().find((gg) => { const n = state.narr[gg.items[0].id]; return n && n.strat.some((x) => x[2] === c); });
+    const n = g && state.narr[g.items[0].id], st = n && n.strat.find((x) => x[2] === c);
+    const p = state.ppas.find((q) => q.code === c);
+    state.fin.push([(g && g.items[0].outcome <= 5 ? g.items[0].outcome : 3), `All levels: ${g ? g.items[0].title.replace(/\s*:\s*$/, "") : ""}`, c, null, st ? st[0] : "New project proposed by the School Planning Team.", "NEW", [[st ? st[1] : "Activities conducted", "Number of activities conducted", [null, null, null, null], [null, null, null, null]]], "MOOE"]);
+    if (p) p.status = p.status || "New (proposed)";
+    fixed.push(`Financial plan: "${nm(c)}" added because the Strategic Intervention proposes it.`);
+    todo.push(`Financial plan: enter the physical targets and amounts for 2026–2028 of "${nm(c)}".`);
+  }
+  for (const e of state.fin) {
+    const outs = e[6] || [];
+    if (outs.length && outs.every((o) => (o[3] || []).slice(1).every((v) => v === null || v === undefined || v === ""))) todo.push(`Financial plan: enter the amounts for 2026–2028 of "${nm(e[2]) || rvShort(e[3] || e[1], 60)}".`);
+    if (e[2] && !used.has(e[2])) todo.push(`Financial plan: "${nm(e[2])}" is not proposed by any strategic intervention – link it in the Narrative tab or remove it.`);
+  }
+  for (const g of narrGroups()) { const n = state.narr[g.items[0].id]; if (n && n.swot && /\(choose\)/.test(n.swot.ppa || "")) todo.push(`${lead(g)}: choose the school project for this indicator (SWOT "Name of PPA", Narrative tab).`); }
+  if (state.levels !== "K6") todo.push("Dashboard: write the number of teachers or learners per level beside each % target, as in the pilot SIPs (Targets tab, \"count|%\").");
+  // targets the school must supply
+  for (const i of struct()) { const t = state.targets[i.id]; if (t && t.src !== "NA" && t.t.some((x) => !rvS(x))) todo.push(`Targets: ${rvShort(i.title, 60)}${i.level ? " – " + i.level : ""} has no target for some years (Targets tab).`); }
+  state.fixes = { at: Date.now(), fixed: [...new Set(fixed)], todo: [...new Set(todo)] };
+  save();
+  return state.fixes;
+}
+function fixesCard() {
+  const f = state.fixes; if (!f) return null;
+  const card = h("div", { class: "card", style: "border-left:4px solid #2E75B6" }, h("h3", {}, "Corrections from the Division review"),
+    h("p", {}, `${f.fixed.length} correction(s) made by the app, ${f.todo.length} item(s) for you to complete. Check them, then click Create to make the corrected Book 2 files.`));
+  if (f.todo.length) { const ol = h("ol", {}); f.todo.slice(0, 60).forEach((x) => ol.append(h("li", {}, x))); card.append(h("p", {}, h("b", {}, "For you to complete:")), ol); }
+  const d = h("details", {}, h("summary", {}, `Corrections made by the app (${f.fixed.length})`)); const ul = h("ul", {}); f.fixed.forEach((x) => ul.append(h("li", {}, x))); d.append(ul); card.append(d);
   return card;
 }

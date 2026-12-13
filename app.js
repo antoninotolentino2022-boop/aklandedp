@@ -734,7 +734,7 @@ async function generateBook3() {
 }
 function viewGen(m) {
   const msgs = checks();
-  { const rc = typeof reviewCard === "function" && reviewCard(); if (rc) m.append(rc); }
+  { const rc = typeof reviewCard === "function" && reviewCard(); if (rc) m.append(rc); const fc = typeof fixesCard === "function" && fixesCard(); if (fc) m.append(fc); }
   ensureTargets();
   const cnt = { SIP: 0, NEW: 0, NA: 0 }; struct().forEach((i) => cnt[state.targets[i.id].src]++);
   m.append(h("h2", {}, "Generate the three files"),
@@ -761,6 +761,7 @@ function viewHelp(m) {
   <li><b>Upload</b> – the school's SIP 2023–2028 (any Word file or a PDF saved from Word; a scanned PDF cannot be read) and the AIP or financial plan (any Excel file). Optional: the school logo as a picture.</li>
   <li><b>Read and analyze</b> – the app reads the KPI targets, projects, planning team, SWOT, pictures and financial plan, and writes the plan. It lists what it found and what is missing.</li>
   <li><b>Create</b> – downloads the three Book 2 files in one zip. Open them and check them before submitting.</li>
+  <li><b>Corrections after the Division review</b> – upload your reviewed Book 2 PDF (the one returned by the Division, or the PDF you submitted) in step 1 and click <i>Read and analyze</i>. The app reads it, makes the corrections it can (SWOT pattern, If-then, challenges as problems, strategic directions and interventions, PPAs, financial plan links) and lists what you must still complete. Check them, then create the corrected Book 2 files and resubmit.</li>
   <li><b>Division check</b> – before submitting, open the <i>Division check</i> tab and click <i>Check my Book 2</i>. It checks your Book 2 the way the Division reviews it: (1) targets and stock-taking reasons, (2) SWOT, challenges, strategic directions and interventions, (3) the financial plan and its link to the strategic interventions. Fix what it lists. Comments released by the Division appear on the <i>Make the files</i> and <i>Checks</i> pages.</li>
   <li><b>Submit to the Division</b> – click <i>Open the Division upload form</i>, upload the three files in the Google Form (follow the form's instructions on file type, e.g. save the Word SIP as PDF with File → Save As → PDF if the form asks for PDF), then come back and click <i>I have submitted</i>.</li>
   <li><b>SIP Book 3</b> – unlocked after <i>I have submitted</i>. Check the plan years for the cover (default 2026–2028) and click <i>Create Book 3 (Word)</i>. When Word asks to update fields, click Yes so the table of contents fills in.</li></ol>

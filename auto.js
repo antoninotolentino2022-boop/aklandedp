@@ -224,6 +224,13 @@ async function analyzeUploads(files, log) {
   let docs = 0, finRows = [], aip = [], images = [], book2 = null, wordProj = [];
   for (const f of files) {
     const kind = await sniffFile(f);   // the real type, from the file's contents (any Word, Excel or PDF version)
+    if (kind === "pdf" && !book2 && typeof book2SheetsFromPdf === "function") {   // a Book 2 saved as PDF (checked by the Division or not)
+      try {
+        log(`Reading ${f.name}…`);
+        const r = await book2SheetsFromPdf(f, log);
+        if (r.isBook2) { book2 = parseBook2(r.sheets); book2.fromPdf = true; book2.pdfText = r.body.join(" ") + " " + f.name; rep.found.push(`${f.name}: read as a Book 2 PDF.`); continue; }
+      } catch (e) { console.error(e); }
+    }
     if (["docx", "doc", "odt", "rtf", "html", "pdf"].includes(kind)) {
       log(`Reading ${f.name}…`);
       let r;
@@ -325,6 +332,18 @@ async function analyzeUploads(files, log) {
   // narrative
   log("Writing starter narratives…");
   fillStarters(!b2r);   // with a Book 2: only indicators it has no text for get starter text
+  if (book2 && book2.fromPdf) {
+    if (!s.name && typeof AKLAN_SCHOOLS !== "undefined") {   // the school, from its ID or the name on the PDF
+      const k = s.id ? AKLAN_SCHOOLS.find((x) => x[0] === s.id) : null;
+      const nz = (t) => " " + String(t || "").toLowerCase().replace(/[^a-z0-9ñ]+/g, " ").trim() + " ";
+      const hay = nz(book2.pdfText); let best = k ? [k, 99] : null;
+      if (!best) for (const x of AKLAN_SCHOOLS) { const kk = nz(x[1].replace(/\s*\(.*?\)/g, "")); if (kk.length > 8 && hay.includes(kk) && (!best || kk.length > best[1])) best = [x, kk.length]; }
+      if (best) { s.name = best[0][1].toUpperCase(); s.id = s.id || best[0][0]; s.district = s.district || best[0][2]; s.short = s.short || best[0][1]; }
+    }
+    log("Applying the Division review corrections…");
+    const fx = applyDivisionFixes();
+    rep.found.push(`Division corrections: ${fx.fixed.length} made by the app; ${fx.todo.length} for you to complete (listed on the Make the files and Checks pages).`);
+  }
 
   // report
   const cnt = { SIP: 0, NEW: 0, NA: 0 }; struct().forEach((i) => cnt[state.targets[i.id].src]++);
@@ -381,7 +400,7 @@ async function themeFromSealQuiet() {
 
 // ---------------------------------------------------------------- the page
 function viewQuick(m) {
-  { const rc = typeof reviewCard === "function" && reviewCard(); if (rc) m.append(rc); }
+  { const rc = typeof reviewCard === "function" && reviewCard(); if (rc) m.append(rc); const fc = typeof fixesCard === "function" && fixesCard(); if (fc) m.append(fc); }
   const fileIn = h("input", { type: "file", multiple: true, hidden: true, onchange: (e) => addFiles(e.target.files) });
   const list = h("ul", { class: "files" });
   const drawList = () => { list.innerHTML = ""; UPLOADS.forEach((f, k) => list.append(h("li", {}, f.name, h("button", { class: "x", onclick: () => { UPLOADS.splice(k, 1); drawList(); } }, "×")))); };
