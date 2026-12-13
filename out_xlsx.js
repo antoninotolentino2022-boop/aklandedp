@@ -89,7 +89,9 @@ async function buildSipXlsx(D, IMG) {
   const NAVY = TH.main, GOLD = TH.gold, LGOLD = TH.lgold, LBLUE = TH.lblue;
   const HDR = { bold: true, fill: NAVY, color: "FFFFFF", align: CWRAP };
   const PPA = Object.fromEntries(D.ppas.map((p) => [p.code, p]));
-  const ppaFull = (c) => (PPA[c] ? `${PPA[c].name} (${PPA[c].acr})` : "");
+  const ppaFull = (c) => (PPA[c] ? `${PPA[c].name}${PPA[c].acr && PPA[c].acr.trim() ? " (" + PPA[c].acr.trim() + ")" : ""}` : "");
+  // QBEDP indicator a project serves (through the Strategic Intervention sheet), for financial-plan rows that carry none
+  const indOf = (code) => { const it = D.ind.find((i) => (i.strat || []).some((x) => x[2] === code)); return it ? it.title.replace(/\s*:\s*$/, "") + (/:\s*$/.test(it.title) && it.level ? " " + it.level : "") : ""; };
   const FOOT = `${S.short} – DEDP-aligned SIP 2026–2028`;
   const wb = new ExcelJS.Workbook();
   wb.creator = S.head; wb.calcProperties.fullCalcOnLoad = true;
@@ -347,8 +349,10 @@ async function buildSipXlsx(D, IMG) {
   const subs = [];
   for (const oc of [1, 2, 4, 5, 3].filter((o) => D.fin.some((x) => x[0] === o))) {
     const ostart = sh.r;
-    for (const [, indtxt, code, label, obj, origin, outs, src] of D.fin.filter((x) => x[0] === oc)) {
+    for (let [, indtxt, code, label, obj, origin, outs, src] of D.fin.filter((x) => x[0] === oc)) {
       const pstart = sh.r;
+      if (/:\s*$/.test(String(indtxt || "")) || !String(indtxt || "").trim()) indtxt = String(indtxt || "").replace(/:\s*$/, "") + (indOf(code) ? (String(indtxt || "").trim() ? ": " : "") + indOf(code) : (String(indtxt || "").trim() ? ": " : "") + "Not yet linked to a QBEDP indicator");
+      if (/^As stated in/i.test(String(obj || ""))) { const st = D.ind.map((i) => (i.strat || []).find((x) => x[2] === code)).find(Boolean); if (st && st[0]) obj = String(st[0]).replace(/[.\s]*$/, "."); }
       let ptxt = label && code ? (PPA[code] && PPA[code].name === label ? ppaFull(code) : `${label}\n(under ${ppaFull(code)})`) : (label || ppaFull(code));
       ptxt = `${ptxt}\nObjective: ${obj}\n[${D.text.tags[origin] || origin}]`;
       outs.forEach(([outp, pi, ph, fi], k) => {

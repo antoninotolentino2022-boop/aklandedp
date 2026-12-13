@@ -161,11 +161,11 @@ function ensureTargets() {
 }
 
 // ============================================================== tabs
-const TABS = [["quick", "Make the files"], ["start", "Schools"], ["school", "Edit: School"], ["targets", "Targets"], ["projects", "Projects"], ["narr", "Narrative"], ["fin", "Financial Plan"], ["gen", "Checks"], ["help", "Help"], ["about", "About"], ["credits", "Credits"], ["support", "Support"]];
+const TABS = [["quick", "Make the files"], ["start", "Schools"], ["school", "Edit: School"], ["targets", "Targets"], ["projects", "Projects"], ["narr", "Narrative"], ["fin", "Financial Plan"], ["gen", "Checks"], ["review", "Division check"], ["help", "Help"], ["about", "About"], ["credits", "Credits"], ["support", "Support"]];
 function go(tab) {
   $$("nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   const main = $("#main"); main.innerHTML = "";
-  ({ quick: viewQuick, monitor: viewMonitor, accounts: viewAccounts, credits: viewCredits, start: viewStart, school: viewSchool, targets: viewTargets, projects: viewProjects, narr: viewNarr, fin: viewFin, gen: viewGen, help: viewHelp, about: viewAbout, support: viewSupport })[tab](main);
+  ({ quick: viewQuick, review: viewReview, monitor: viewMonitor, accounts: viewAccounts, credits: viewCredits, start: viewStart, school: viewSchool, targets: viewTargets, projects: viewProjects, narr: viewNarr, fin: viewFin, gen: viewGen, help: viewHelp, about: viewAbout, support: viewSupport })[tab](main);
   window.scrollTo(0, 0);
 }
 
@@ -427,7 +427,7 @@ function starterFor(g) {
   const S = state.school.short || "the school";
   const f = (s) => s.replace(/\{S\}/g, S);
   const [role, stock, swot, key2, imm, strat] = st;
-  const main = pickPPA(role);
+  const main = pickPPA(role) || (state.ppas.find((p) => +p.outcome === +g.items[0].outcome) || {}).code || "";
   return {
     stock: stock.map((x) => x.map(f)),
     swot: (() => { const pn = main ? ((state.ppas.find((p) => p.code === main) || {}).name || "") : "";
@@ -587,7 +587,7 @@ function toD() {
       const t28 = g.t[2];
       it.dash = { base: _p(g.base || "NDA"), rev: t, orig: g.orig ? g.orig.map((x) => _p(x || "NDA")) : t.map((x) => [...x]), why: ["", "", ""], rem: `From ${short} SIP ${S.sip_period}${g.note ? ", " + g.note : ""}`, bc2: _p(g.bc2 || t28), bc3: _p(g.bc3 || t28), src: "SIP" };
     } else if (g.src === "NEW") {
-      it.dash = { base: _p(g.base || "NDA"), rev: g.t.map((x) => _p(x)), orig: [["", "NDA"], ["", "NDA"], ["", "NDA"]], why: ["New indicator", "New indicator", "New indicator"],
+      it.dash = { base: _p(g.base || "NDA"), rev: g.t.map((x) => { const q = _p(x); if (!q[0] && /%/.test(q[1])) q[0] = countFor(it); return q; }), orig: [["", "NDA"], ["", "NDA"], ["", "NDA"]], why: ["New indicator", "New indicator", "New indicator"],
         rem: g.note || `New DEDP indicator; targets set by the ${short} Planning Team.`, bc2: _p(g.bc2), bc3: _p(g.bc3), src: "NEW" };
     } else {
       const na = ["", "NA"];
@@ -598,13 +598,14 @@ function toD() {
     const n = state.narr[g.items[0].id];
     if (!n) continue;
     const it = g.items.find((i) => i.dash.src !== "NA"); if (!it) continue;
-    it.stock = n.stock.filter((s) => s[1] || s[2]);
+    it.stock = n.stock.filter((s) => s[1] || s[2]).map((s) => (s[1] && !/^none$/i.test(String(s[1]).trim()) ? [s[0], s[1], exactReason(s[2], it, g)] : s));
     if (g.items.length > 1) it.nlevel = n.lab || "All rows";
     const imm = n.imm.filter((x) => x && x.trim());
     if (n.swot && (n.swot.S || n.swot.W) && n.key && imm.length) {
       it.swot = { ...n.swot };
-      it.chal = { key: n.key, imm };
-      it.strat = n.imm.map((x, k) => [x, n.strat[k] || ["", "", ""]]).filter(([x]) => x && x.trim()).map(([, s]) => s);
+      it.chal = { key: _up(n.key), imm: imm.map(_up) };
+      it.strat = n.imm.map((x, k) => [x, n.strat[k] || ["", "", ""]]).filter(([x]) => x && x.trim()).map(([, s]) => [_up(s[0]), s[1], s[2]]);
+      if (/\(choose\)/.test(it.swot.ppa || "")) { const c = it.strat.map((x) => x[2]).find(Boolean), p = c && state.ppas.find((q) => q.code === c); if (p) it.swot.ppa = "Name of PPA: " + p.name; }
     }
   }
   const ppas = state.ppas.map((p) => ({ code: p.code, name: p.name, acr: p.acr || "", status: p.status || SIP_, outcome: +p.outcome || 2, lead: p.lead || "", desc: p.desc || "" }));
@@ -616,6 +617,38 @@ function toD() {
     facts: state.facts.filter((r) => r[0]), team: state.team.filter((r) => r[0]), ppas, org: state.org, ind: items, fin, aip, aip_total, text: buildText(), outcomes: OUTCOMES };
 }
 
+
+function _up(x) { const k = String(x ?? "").replace(/^\d+\.\s*/, "").trim(); return typeof STARTER_UPGRADE !== "undefined" && STARTER_UPGRADE[k] ? String(x).replace(k, STARTER_UPGRADE[k]) : x; }
+// Pilot-school format: a percentage target also shows how many teachers / learners / schools it covers (real school data only)
+function countFor(it) {
+  const num = (x) => parseFloat(String(x || "").replace(/[^0-9.]/g, "")) || 0;
+  const T = num(state.school.teachers) || (state.personnel || []).reduce((a, r) => a + num(r[1]), 0);
+  const L = state.trend && state.trend.length ? num(state.trend[0][1]) : 0;
+  const t = String(it.title || "").toLowerCase();
+  if (state.levels !== "K6" && it.level && /elementary|junior|senior|secondary|kinder/i.test(it.level) && !/^percentage of (public )?schools\b/.test(t)) return "";   // per-level counts are not known in a multi-level school
+  if (/^percentage of (public )?schools\b/.test(t)) return "1";
+  if (/teacher|personnel/.test(t)) return T ? String(T) : "";
+  if (/learner|school-age|five-year-old|pupil/.test(t)) return L ? String(L) : "";
+  return "";
+}
+// ---- Division review priorities (Dok Mikko): exact stock-taking reasons; strategic directions that say WHAT will be achieved
+function _val(p) { const v = p && p[1] !== undefined ? String(p[1]).trim() : ""; return v && !/^(nda|na|n\/a|—|-)$/i.test(v) ? v : ""; }
+function exactReason(reason, it, g) {
+  const r = String(reason || "").trim();
+  if (!r || r === "—" || /\d/.test(r)) return reason;
+  const multi = g && g.items.length > 1, b = multi ? "" : _val(it.dash.base), t = multi ? "" : _val(it.dash.rev[2]);
+  const add = b && t ? `SY 2025–2026 result: ${b}; target for 2028: ${t}.` : b ? `SY 2025–2026 result: ${b}.` : t ? `Target for 2028: ${t}.` : "";
+  return add ? r.replace(/[.\s]*$/, ".") + " " + add : reason;
+}
+function whatDir(d, it, g) {
+  const x = String(d || "").trim();
+  if (!x || x.split(/\s+/).length > 6 || /so that|to reach|to raise|to increase|by 20\d\d/i.test(x)) return d;
+  let ttl = String(it.title || "").replace(/\s*:\s*$/, "");
+  if (/:\s*$/.test(it.title || "")) { const lv = g && g.items.length > 1 ? g.items.map((i) => i.level).filter(Boolean) : [it.level].filter(Boolean); if (lv.length) ttl += " " + (lv.length > 1 ? lv.slice(0, -1).join(", ") + " and " + lv.at(-1) : lv[0]); }
+  ttl = ttl.replace(/^[A-Z][a-z]/, (m) => m.toLowerCase());
+  const t = g && g.items.length > 1 ? "" : _val(it.dash.rev[2]);
+  return x.replace(/[.\s]*$/, "") + (t ? `, so that the ${ttl} reaches ${t} by 2028.` : `, so that the ${ttl} reaches its 2028 target.`);
+}
 // ---------------------------------------------------------------- checks + generate
 function checks() {
   const S = state.school, msgs = [];
@@ -632,6 +665,22 @@ function checks() {
   if (noPPA) msgs.push(["warn", `${noPPA} strategy row(s) have no project chosen (Narrative tab).`]);
   if (!state.fin.length) msgs.push(["warn", "No financial plan uploaded (Financial Plan tab)."]);
   if (!state.org.S.length) msgs.push(["warn", "The organizational SWOT is empty (School tab)."]);
+  // Division review priorities (Dok Mikko): stock-taking reasons, and a financial plan that matches the strategic interventions
+  const used = new Set(), funded = new Set(state.fin.map((e) => e[2]).filter(Boolean));
+  let noReason = 0;
+  for (const g of narrGroups()) { const n = state.narr[g.items[0].id]; if (!n) continue;
+    n.strat.forEach((x, k) => { if (n.imm[k] && x[2]) used.add(x[2]); });
+    noReason += n.stock.filter((x) => x[1] && !/^none$/i.test(String(x[1]).trim()) && !String(x[2] || "").replace(/[—-]/g, "").trim()).length; }
+  const choose = narrGroups().filter((g) => { const n = state.narr[g.items[0].id]; return n && n.swot && /\(choose\)/.test(n.swot.ppa || "") && !n.strat.some((x, k) => n.imm[k] && x[2]); }).length;
+  if (choose) msgs.push(["warn", `${choose} SWOT row(s) still read "Name of PPA: (choose)" (Narrative tab).`]);
+  if (noReason) msgs.push(["bad", `${noReason} stock-taking row(s) name a project but give no reason (Narrative tab). The Division asks for the exact reason for every Stop, Continue or Modify.`]);
+  const nm = (c) => (state.ppas.find((p) => p.code === c) || {}).name || c;
+  const unfunded = [...used].filter((c) => !funded.has(c));
+  if (unfunded.length) msgs.push(["bad", `${unfunded.length} proposed PPA(s) in the Strategic Intervention are not in the financial plan: ${unfunded.slice(0, 5).map(nm).join(", ")}${unfunded.length > 5 ? "…" : ""}.`]);
+  const orphan = [...funded].filter((c) => !used.has(c));
+  if (orphan.length) msgs.push(["warn", `${orphan.length} project(s) in the financial plan are not linked to any strategic intervention: ${orphan.slice(0, 5).map(nm).join(", ")}${orphan.length > 5 ? "…" : ""}. Link them in the Narrative tab or remove them.`]);
+  const noMoney = state.fin.filter((e) => (e[6] || []).every((o) => (o[3] || []).slice(1).every((v) => v === null || v === undefined))).length;
+  if (noMoney) msgs.push(["warn", `${noMoney} financial-plan block(s) have no amounts for 2026–2028 (Financial Plan tab).`]);
   return msgs;
 }
 async function collectImages() {
@@ -685,6 +734,7 @@ async function generateBook3() {
 }
 function viewGen(m) {
   const msgs = checks();
+  { const rc = typeof reviewCard === "function" && reviewCard(); if (rc) m.append(rc); }
   ensureTargets();
   const cnt = { SIP: 0, NEW: 0, NA: 0 }; struct().forEach((i) => cnt[state.targets[i.id].src]++);
   m.append(h("h2", {}, "Generate the three files"),
@@ -711,6 +761,7 @@ function viewHelp(m) {
   <li><b>Upload</b> – the school's SIP 2023–2028 (any Word file or a PDF saved from Word; a scanned PDF cannot be read) and the AIP or financial plan (any Excel file). Optional: the school logo as a picture.</li>
   <li><b>Read and analyze</b> – the app reads the KPI targets, projects, planning team, SWOT, pictures and financial plan, and writes the plan. It lists what it found and what is missing.</li>
   <li><b>Create</b> – downloads the three Book 2 files in one zip. Open them and check them before submitting.</li>
+  <li><b>Division check</b> – before submitting, open the <i>Division check</i> tab and click <i>Check my Book 2</i>. It checks your Book 2 the way the Division reviews it: (1) targets and stock-taking reasons, (2) SWOT, challenges, strategic directions and interventions, (3) the financial plan and its link to the strategic interventions. Fix what it lists. Comments released by the Division appear on the <i>Make the files</i> and <i>Checks</i> pages.</li>
   <li><b>Submit to the Division</b> – click <i>Open the Division upload form</i>, upload the three files in the Google Form (follow the form's instructions on file type, e.g. save the Word SIP as PDF with File → Save As → PDF if the form asks for PDF), then come back and click <i>I have submitted</i>.</li>
   <li><b>SIP Book 3</b> – unlocked after <i>I have submitted</i>. Check the plan years for the cover (default 2026–2028) and click <i>Create Book 3 (Word)</i>. When Word asks to update fields, click Yes so the table of contents fills in.</li></ol>
   <h3>Already have your Book 2?</h3><p>If your Book 2 was made outside this app or on another computer: upload your <b>Book 2 Excel SIP workbook</b> in step 1 (add the Book 2 Word SIP too if you want the school seal and photos), click <i>Read and analyze</i>, then go straight to step 5 and create Book 3. The targets, SWOT, strategies, projects and financial plan are taken exactly as written in your Book 2. Check the Targets tab if you changed the Excel layout a lot.</p>

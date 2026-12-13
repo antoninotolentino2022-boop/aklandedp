@@ -381,6 +381,7 @@ async function themeFromSealQuiet() {
 
 // ---------------------------------------------------------------- the page
 function viewQuick(m) {
+  { const rc = typeof reviewCard === "function" && reviewCard(); if (rc) m.append(rc); }
   const fileIn = h("input", { type: "file", multiple: true, hidden: true, onchange: (e) => addFiles(e.target.files) });
   const list = h("ul", { class: "files" });
   const drawList = () => { list.innerHTML = ""; UPLOADS.forEach((f, k) => list.append(h("li", {}, f.name, h("button", { class: "x", onclick: () => { UPLOADS.splice(k, 1); drawList(); } }, "×")))); };

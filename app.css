@@ -97,3 +97,4 @@ span.warn { color: #8a6d00; }
 .card.author .author-title { color: #555; margin: 0; }
 .card.author p { line-height: 1.6; }
 @media (max-width: 560px) { .card.author .author-row { flex-direction: column; text-align: center; } }
+.rv-item { margin: 0 0 10px; } .rv-item label { font-size: 13px; color: #444; display: block; margin-bottom: 3px; } .rv-item textarea { font: inherit; font-size: 14px; }
