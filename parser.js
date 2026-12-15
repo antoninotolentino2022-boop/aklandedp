@@ -85,7 +85,11 @@ function guessSchool(text, fname) {
   const shs = /senior high school|grade 1[12]\b|\bSHS\b/i.test(text);
   const jhs = /junior high school|grade [7-9]\b|grade 10\b|\bJHS\b/i.test(text);
   info.levels = shs ? "K12" : jhs ? "K10" : "K6";
-  if (/national high school/i.test(info.name || "")) info.levels = "SEC";
+  // the type of school in its name decides first: an elementary SIP often mentions JHS/SHS in its indicator tables
+  const nm = info.name || "";
+  if (/elementary school|primary school/i.test(nm)) info.levels = "K6";
+  else if (/integrated school/i.test(nm)) info.levels = shs ? "K12" : "K10";
+  else if (/national high school/i.test(nm)) info.levels = "SEC";
   // School Head: the most frequent real name written before a head's position (not a committee title)
   const JUNK = /COORDINATOR|COMMITTEE|CHAIR|MEMBER|OFFICER|FACILIT|PROGRAM|TEACHER|ADVISER|PRESIDENT|SCHOOL|PLAN|TEAM|DIVISION|DISTRICT|REPORT|SIGNATURE|APPROVED|PREPARED|NOTED|HEAD|PTA|SGC|SPT|GPTA|LEARNER|STUDENT|PARENT|BARANGAY|CAPTAIN|KAGAWAD|LGU|OFFICIAL|REPRESENTATIVE|MANAGEMENT|DEVELOPMENT|IMPROVEMENT|OBJECTIVE|STRATEG/;
   const heads = {};

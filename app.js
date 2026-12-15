@@ -160,6 +160,98 @@ function ensureTargets() {
   }
 }
 
+// ---------------------------------------------------------------- the school as the Division lists it, and changes of levels offered
+const COVER_LINE = { K6: "Kindergarten to Grade 6", K10: "Kindergarten to Grade 10", K12: "Kindergarten to Grade 12", SEC: "Grades 7 to 12" };
+function schoolType(name) {
+  const n = String(name || "");
+  if (/integrated/i.test(n)) return "IS";
+  if (/high school|national school/i.test(n)) return "HS";
+  if (/elementary|primary/i.test(n)) return "ES";
+  return "";
+}
+function levelsFromName(name) { return { IS: "K10", HS: "SEC", ES: "K6" }[schoolType(name)] || ""; }
+function shortOf(name) {
+  return String(name || "").replace(/\s*\(.*?\)/g, "").replace(/\bNational High School\b/i, "NHS").replace(/\bIntegrated School\b/i, "IS")
+    .replace(/\bElementary School\b/i, "ES").replace(/\bPrimary School\b/i, "PS").replace(/\bNational School\b/i, "NS")
+    .toLowerCase().replace(/(^|[\s\-])([a-zñ])/g, (m, a, b) => a + b.toUpperCase()).replace(/\b(Es|Is|Ps|Ns|Nhs)\b/g, (m) => m.toUpperCase()).trim();
+}
+function officialSchool(id) {
+  if (typeof AKLAN_SCHOOLS === "undefined" || !id) return null;
+  return AKLAN_SCHOOLS.find((x) => x[0] === String(id).trim()) || null;
+}
+function schoolCore(name) {
+  return " " + String(name || "").toLowerCase().replace(/\s*\(.*?\)/g, "").replace(/national high school|integrated school|elementary school|primary school|national school|elementary|high school|school/g, " ")
+    .replace(/[^a-z0-9ñ]+/g, " ").trim() + " ";
+}
+// a listed school with the same name but another type (e.g. the SIP says Elementary, the Division now lists an Integrated School)
+function listedOtherType(name, district) {
+  if (typeof AKLAN_SCHOOLS === "undefined" || !name) return null;
+  const core = schoolCore(name); if (core.trim().length < 3) return null;
+  const d = String(district || "").toLowerCase().replace(/district of\s*/i, "").trim();
+  const all = AKLAN_SCHOOLS.filter((x) => schoolCore(x[1]) === core);
+  if (all.some((x) => schoolType(x[1]) === schoolType(name))) return null;   // the school is still listed as it is in the SIP
+  let hits = all.filter((x) => schoolType(x[1]) !== schoolType(name));
+  if (d && hits.length > 1) hits = hits.filter((x) => x[2].toLowerCase().startsWith(d.split(/\s+/)[0]));
+  return hits.length === 1 ? hits[0] : null;
+}
+// change the levels offered and bring everything that depends on them up to date
+function setLevels(v) {
+  if (!COVER_LINE[v]) return;
+  state.levels = v;
+  const s = state.school;
+  if (!s.cover_line || Object.values(COVER_LINE).includes(s.cover_line)) s.cover_line = COVER_LINE[v];
+  (state.facts || []).forEach((r) => { if (r[0] === "Levels offered") r[1] = COVER_LINE[v]; });
+  for (const [id, t] of Object.entries(state.targets || {}))   // rows marked NA only because of the old levels
+    if (t.src === "NA" && /Not applicable to an elementary|No elementary level/i.test(t.note || "")) delete state.targets[id];
+  ensureTargets();
+  if (typeof defaultTarget === "function")
+    for (const i of struct()) {
+      const g = state.targets[i.id];
+      if (g.src === "NEW" && g.t.every((x) => !x)) {
+        const d = defaultTarget(i); g.t = d.slice(0, 3); g.bc2 = d[3]; g.bc3 = d[4]; g.auto = true;
+        g.note = `New DEDP indicator; default target set by the app – review with the ${s.short || "school"} Planning Team.`;
+      }
+    }
+  if (Object.keys(state.narr || {}).length) fillStarters(false);   // starter text for indicators that are new at these levels
+}
+// a School ID typed in Edit: School: take the name and levels the Division lists for it
+function applyOfficialSchool() {
+  const s = state.school, off = officialSchool(s.id);
+  if (!off) return false;
+  const nm = off[1].toUpperCase(), ch = [];
+  if (!s.name || schoolType(off[1]) && schoolType(off[1]) !== schoolType(s.name)) { s.name = nm; s.short = shortOf(off[1]); s.nameByUser = false; ch.push("name"); }
+  if (!s.district) { s.district = off[2]; ch.push("district"); }
+  const lv = levelsFromName(off[1]);
+  if (lv === "K10" && state.levels === "K6") { setLevels(lv); ch.push("levels offered"); }   // now an integrated school
+  return ch;
+}
+
+// "Save school details": what the school saved in Edit: School wins over the uploaded files
+function saveSchoolLock() {
+  const keep = {}; for (const [k, v] of Object.entries(state.school)) if (v !== "" && v != null && !/ByUser$|^sipName$/.test(k)) keep[k] = v;
+  state.schoolLock = { at: new Date().toISOString(), school: keep, levels: state.levels,
+    facts: JSON.parse(JSON.stringify(state.facts || [])), trend: JSON.parse(JSON.stringify(state.trend || [])),
+    personnel: JSON.parse(JSON.stringify(state.personnel || [])), team: JSON.parse(JSON.stringify(state.team || [])),
+    images: !!(state.images && (state.images.seal || state.images.cover)) };   // the pictures themselves stay in the draft (not copied)
+  save();
+}
+// after reading the files: put back what was saved (the files fill only what was not saved)
+function applySchoolLock(L, stage, prev) {
+  if (!L) return;
+  if (stage === "school") {
+    Object.assign(state.school, L.school); state.school.nameByUser = true; state.school.shortByUser = true;
+    if (L.levels && COVER_LINE[L.levels]) { state.levels = L.levels; state.levelsByUser = true; }
+  } else if (stage === "profile") {
+    for (const k of ["facts", "trend", "personnel", "team"]) if (L[k] && L[k].length) state[k] = JSON.parse(JSON.stringify(L[k]));
+    if (L.school.cover_line) state.school.cover_line = L.school.cover_line;
+  } else if (stage === "images") {
+    const im = L.images && prev && prev.images ? prev.images : {};
+    for (const k of ["seal", "cover", "photo"]) if (im[k]) state.images[k] = im[k];
+    if (im.seal && prev.theme) { state.theme = prev.theme; state.themeName = prev.themeName; }
+  }
+  state.schoolLock = L;
+}
+
 // ============================================================== tabs
 const TABS = [["quick", "Make the files"], ["start", "Schools"], ["school", "Edit: School"], ["targets", "Targets"], ["projects", "Projects"], ["narr", "Narrative"], ["fin", "Financial Plan"], ["gen", "Checks"], ["review", "Division check"], ["help", "Help"], ["about", "About"], ["credits", "Credits"], ["support", "Support"]];
 function go(tab) {
@@ -239,16 +331,33 @@ function listEditor(arr, label) {
 
 function viewSchool(m) {
   const s = state.school;
-  m.append(h("h2", {}, "School"),
+  const shortF = field(s, "short", "Short name (e.g. Bubog ES)", { onchange: () => { s.shortByUser = true; } });
+  const nameF = field(s, "name", "School name (capitals)", { onchange: () => {
+    s.nameByUser = true;
+    if (!s.shortByUser) { s.short = shortOf(s.name); const i = shortF.querySelector("input"); if (i) i.value = s.short; }
+  } });
+  const L = state.schoolLock;
+  const lockCard = h("div", { class: "card", style: "border-left:6px solid " + (L ? "#1C5E36" : "#C58B00") },
+    h("h3", {}, L ? "School details saved" : "Save the school details"),
+    h("p", { class: "muted" }, L
+      ? `Saved ${fmtDT(Date.parse(L.at))}. When you upload files and click Read and analyze again, these details are kept: name, School ID, levels offered, head and other basic information, profile, enrolment, personnel, planning team, seal and cover photo. The files fill only what is not saved here. Changed something below? Click Save again.`
+      : "Check the details below, then click Save. Saved details come first: uploading files again will not replace them (useful when the school changed after its 2023 SIP, e.g. it is now an integrated school)."),
+    h("div", { class: "row" },
+      h("button", { class: "primary", onclick: () => { saveSchoolLock(); toast("School details saved. Uploaded files will not replace them."); go("school"); } }, L ? "Save again" : "Save school details"),
+      L ? h("button", { class: "ghost", onclick: () => { if (!confirm("Stop keeping the saved school details? The next Read and analyze will take them from the files again.")) return; delete state.schoolLock; save(); go("school"); } }, "Stop keeping") : ""));
+  m.append(h("h2", {}, "School"), lockCard,
     h("div", { class: "card" }, h("h3", {}, "Basic information"),
       h("div", { class: "grid" },
-        field(s, "name", "School name (capitals)"), field(s, "short", "Short name (e.g. Bubog ES)"), field(s, "id", "School ID"),
+        nameF, shortF, field(s, "id", "School ID", { onchange: () => {
+          if (!/^\d{6}$/.test(String(s.id).trim())) return;
+          const ch = applyOfficialSchool(); if (ch && ch.length) { save(); toast(`From the Division's school list: ${ch.join(", ")} updated.`); go("school"); }
+        } }),
         field(s, "address", "Address"), field(s, "district", "District"), field(s, "division", "Division"),
         field(s, "head", "School Head"), field(s, "head_pos", "Position (e.g. Principal I)"), field(s, "teachers", "Number of teachers"),
         field(s, "psds", "PSDS"), field(s, "psds_pos", "PSDS position"), field(s, "sds", "SDS"), field(s, "sds_pos", "SDS position"),
         field(s, "motto", "Motto / tagline (from the SIP)", { wide: true }), field(s, "cover_line", "Cover line (offering, founding year)", { wide: true })),
       h("label", { class: "f" }, h("span", {}, "Levels offered"),
-        h("select", { onchange: (e) => { state.levels = e.target.value; ensureTargets(); save(); toast("Indicator list updated for the levels offered."); } },
+        h("select", { onchange: (e) => { setLevels(e.target.value); state.levelsByUser = true; save(); toast("Levels offered changed: cover line, indicators, targets and starter text updated."); go("school"); } },
           ...[["K6", "Kindergarten to Grade 6"], ["K10", "Integrated: K to Grade 10"], ["K12", "Integrated: K to Grade 12"], ["SEC", "Secondary: Grades 7 to 12"]].map(([v, t]) => h("option", { value: v, selected: state.levels === v }, t))))),
     h("div", { class: "card" }, h("h3", {}, "Seal, cover photo and colors"), imagePickers()),
     h("div", { class: "card" }, h("h3", {}, "Profile facts"), h("p", { class: "muted" }, "Item and details, e.g. Founded | 1930. Cite the SIP where a fact comes from it."),
@@ -761,6 +870,7 @@ function viewHelp(m) {
   <li><b>Upload</b> – the school's SIP 2023–2028 (any Word file or a PDF saved from Word; a scanned PDF cannot be read) and the AIP or financial plan (any Excel file). Optional: the school logo as a picture.</li>
   <li><b>Read and analyze</b> – the app reads the KPI targets, projects, planning team, SWOT, pictures and financial plan, and writes the plan. It lists what it found and what is missing.</li>
   <li><b>Create</b> – downloads the three Book 2 files in one zip. Open them and check them before submitting.</li>
+  <li><b>The school changed since its 2023 SIP</b> (for example, it is now an integrated school) – the app uses the name in the Division's school list for your School ID and sets the levels offered from it. Check <i>Edit: School</i>, then click <b>Save school details</b>: saved details come first, and uploading files again will not replace them.</li>
   <li><b>Corrections after the Division review</b> – upload your reviewed Book 2 PDF (the one returned by the Division, or the PDF you submitted) in step 1 and click <i>Read and analyze</i>. The app reads it, makes the corrections it can (SWOT pattern, If-then, challenges as problems, strategic directions and interventions, PPAs, financial plan links) and lists what you must still complete. Check them, then create the corrected Book 2 files and resubmit.</li>
   <li><b>Division check</b> – before submitting, open the <i>Division check</i> tab and click <i>Check my Book 2</i>. It checks your Book 2 the way the Division reviews it: (1) targets and stock-taking reasons, (2) SWOT, challenges, strategic directions and interventions, (3) the financial plan and its link to the strategic interventions. Fix what it lists. Comments released by the Division appear on the <i>Make the files</i> and <i>Checks</i> pages.</li>
   <li><b>Submit to the Division</b> – click <i>Open the Division upload form</i>, upload the three files in the Google Form (follow the form's instructions on file type, e.g. save the Word SIP as PDF with File → Save As → PDF if the form asks for PDF), then come back and click <i>I have submitted</i>.</li>

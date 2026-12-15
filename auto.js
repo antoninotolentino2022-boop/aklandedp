@@ -219,6 +219,7 @@ async function analyzeUploads(files, log) {
     let n = 1; while (INDEX["s" + n] || INDEX["c_" + n]) n++; CUR = "s" + n;
   }
   const slotBefore = CUR;
+  const prev = state, schoolRole = typeof CLOUD !== "undefined" && CLOUD.user && CLOUD.user.role === "school";
   state = blankState(); SIPIMG = [];
   if (typeof CLOUD !== "undefined" && CLOUD.user && CLOUD.user.role === "school") state.school.id = CLOUD.user.school;
   let docs = 0, finRows = [], aip = [], images = [], book2 = null, wordProj = [];
@@ -277,8 +278,41 @@ async function analyzeUploads(files, log) {
 
   // profile
   const s = state.school;
+  // the school as it is now: the Division's list wins over the 2023 SIP when the type of school changed (e.g. now an Integrated School)
+  s.sipName = s.name;
+  const off = typeof officialSchool === "function" ? officialSchool(s.id) : null;
+  if (off) {
+    const nm = off[1].toUpperCase();
+    if (!s.name) { s.name = nm; s.short = shortOf(off[1]); }
+    else if (schoolType(off[1]) && schoolType(off[1]) !== schoolType(s.name)) {
+      rep.notes.push(`The 2023 SIP names the school ${s.name}. The Division's school list has School ID ${s.id} as ${nm}, so that name is used.`);
+      s.name = nm; s.short = shortOf(off[1]);
+    }
+    s.district = s.district || off[2];
+  } else if (!s.id && typeof listedOtherType === "function") {
+    const g = listedOtherType(s.name, s.district);
+    if (g) rep.notes.push(`The Division's school list has ${g[1].toUpperCase()} (School ID ${g[0]}, ${g[2]}). If this is the same school, type ${g[0]} as the School ID in Edit: School – its name and levels offered then update.`);
+  }
+  // reading the files again: keep what was set by hand for the same school
+  const same = prev && prev.school && prev !== state && (schoolRole || (prev.school.id && prev.school.id === s.id) || (prev.school.sipName && prev.school.sipName === s.sipName)
+    || (prev.schoolLock && prev.schoolLock.school && prev.schoolLock.school.id && prev.schoolLock.school.id === s.id));
+  const lock = same && prev.schoolLock ? prev.schoolLock : null;
+  if (lock) { applySchoolLock(lock, "school"); rep.found.push(`Saved school details used (saved in Edit: School, ${fmtDT(Date.parse(lock.at))}); the uploaded files filled only what was not saved.`); }
+  else if (same) {
+    if (prev.school.nameByUser && prev.school.name) { s.name = prev.school.name; s.short = prev.school.short; s.nameByUser = true; s.shortByUser = prev.school.shortByUser; }
+    if (prev.levelsByUser && !b2r) { state.levels = prev.levels; state.levelsByUser = true; }
+    if (!s.id && prev.school.id) s.id = prev.school.id;
+  }
+  if (!b2r && !state.levelsByUser && typeof levelsFromName === "function") {
+    const lv = levelsFromName(s.name);
+    if (lv === "K6" && state.levels !== "K6") state.levels = "K6";   // an elementary school: K to Grade 6, whatever else the SIP mentions
+    if (lv === "K10" && state.levels === "K6") {   // now an integrated school
+      state.levels = lv;
+      rep.notes.push(`${s.name} is an integrated school, but its 2023 SIP covers Kindergarten to Grade 6. Levels offered is set to ${COVER_LINE[lv]}: change it in Edit: School if this is not right (for example, K to Grade 12 if Senior High is offered).`);
+    }
+  }
   s.cover_line = { K6: "Kindergarten to Grade 6", K10: "Kindergarten to Grade 10", K12: "Kindergarten to Grade 12", SEC: "Grades 7 to 12" }[state.levels];
-  if (!s.short && s.name) s.short = s.name;
+  if (!s.short && s.name) s.short = typeof shortOf === "function" ? shortOf(s.name) : s.name;
   ensureTargets();
   for (const p of state.ppas) p.outcome = guessOutcome(p);
 
@@ -298,12 +332,15 @@ async function analyzeUploads(files, log) {
   state.facts = [["School ID", s.id || ""], ["Address", s.address || ""], ["District", s.district || ""], ["Levels offered", s.cover_line],
     ["Source", "Read from the uploaded SIP 2023–2028" + (aip.length ? " and AIP " + (state.aipYear || "") : "")]].filter((r) => r[1]);
   if (b2r) { const P = b2r.profile; for (const k of ["trend", "personnel", "facts", "team"]) if (P[k].length) state[k] = P[k]; if (P.school.cover_line) s.cover_line = P.school.cover_line; }
+  if (lock) applySchoolLock(lock, "profile");
 
   // pictures and colors
   log("Choosing the seal and photos…");
   const pics = await pickPictures(images);
   state.images = { seal: pics.seal, cover: pics.cover, photo: pics.photo };
+
   if (pics.seal) { try { await themeFromSealQuiet(); } catch (e) {} }
+  if (lock) applySchoolLock(lock, "images", prev);
 
   // targets the SIP does not have: default planning-team targets, marked for review
   let auto = 0;
