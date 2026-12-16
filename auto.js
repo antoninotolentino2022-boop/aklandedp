@@ -19,8 +19,25 @@ function addPPA(name, acr) {
   p = { code: nextCode(state), name, acr: (acr || "").replace(/\s+/g, " ").trim(), status: SIP_, outcome: 2, lead: "", desc: "" };
   state.ppas.push(p); return p;
 }
-function guessOutcome(p) {
-  const t = `${p.name} ${p.acr} ${p.desc}`;
+// Which DEDP outcome a project serves: from its name, acronym and description, and from its AIP lines (the AIP section
+// it sits under, its outputs and activities). The AIP sections are the SBM areas of the Division's AIP template.
+const SEC_OUTCOME = [[/instructional leadership|curriculum and instruction|learning delivery/i, 4], [/learning environment/i, 2], [/human resource/i, 1],
+  [/parents|community partnership|stakeholder/i, 3], [/school leadership|management and operation|governance|overhead/i, 3]];
+const OUT_WORDS = [
+  [1, /\blac\b|inset|slac|teachers?'? (training|development|capacity)|capacit\w* (teachers|personnel)|personnel|rpms|ipcrf|professional development|action research|research|coaching|mentoring/gi],
+  [2, /feeding|sbfp|nutrition|health|clinic|\bwins\b|wash|hygiene|sanitation|handwash|drrm|disaster|\bsafe\b|safety|fire|\bcpc\b|child protection|bullying|guidance|counsel|psychosocial|mental|sport|athlet|fitness|gulayan|garden|clean|fence|perimeter|repair|rehabilit|furniture|fixture|classroom|facilit|comfort room|water/gi],
+  [3, /\bsbm\b|\bsgc\b|governing|stakeholder|partnership|community|parents|\bs?pta\b|brigada|transparency|office|basic supplies|utilities|overhead|electric|internet|janitor|security guard|operations|liquidation|records/gi],
+  [4, /\bread|literacy|numeracy|\bmath|science|learning (outcome|material|resource)|instructional material|remedia|assessment|\bict\b|computer|printer|laptop|television|\btv\b|digital|textbook|library|contest|competition|award|recogni|graduation|honing|learners?'? (learning|achievement)|instruction|curriculum|tutor/gi],
+  [5, /\bals\b|alternative learning|senior high|\bshs\b|\btvl\b|career|work immersion|employment|entrepreneur/gi],
+];
+function guessOutcome(p, aipLines) {
+  const lines = aipLines || [];
+  const t = `${p.name} ${p.acr || ""} ${p.desc || ""} ` + lines.map((a) => `${a.output || ""} ${a.act || ""} ${a.pi || ""}`).join(" ");
+  const sc = {};
+  for (const [o, re] of OUT_WORDS) { const m = t.match(re); if (m) sc[o] = (sc[o] || 0) + m.length; }
+  for (const a of lines) for (const [re, o] of SEC_OUTCOME) if (a.sec && re.test(a.sec)) { sc[o] = (sc[o] || 0) + 3; break; }
+  const best = Object.entries(sc).sort((a, b) => b[1] - a[1])[0];
+  if (best) return Number(best[0]);
   for (const [role, re] of Object.entries(ROLE_WORDS)) if (re.test(t)) return OUTCOME_OF_ROLE[role] || 2;
   return 2;
 }
@@ -68,8 +85,60 @@ function finRowsFromGrid(grid, level) {
   return out;
 }
 
+// The Division's AIP template (F.Y. 2026): Output Code | Programs / Projects | Output | Activity Code | Activities |
+// Performance Indicator | monthly physical targets … Total Physical | Fund Source: MOOE, SEF, Others | obligations …
+// Section rows (e.g. INSTRUCTIONAL LEADERSHIP) and project rows come before the activity rows of each project.
+function aipFromTemplate(grid) {
+  const T = (v) => String(v && typeof v === "object" ? (v.result ?? v.text ?? (v.richText ? v.richText.map((t) => t.text).join("") : "")) : v ?? "").replace(/\s+/g, " ").trim();
+  const PROJ = /^programs?\s*\/\s*projects?/i;
+  let hr = -1;
+  for (let r = 0; r < Math.min(grid.length, 25); r++) {
+    const row = grid[r].map(T);
+    if (row.some((c) => PROJ.test(c)) && row.some((c) => /^(output )?code\b|^fund source/i.test(c))) { hr = r; break; }
+  }
+  if (hr < 0) return null;
+  const head = grid[hr].map(T), sub = [hr, hr + 1, hr + 2];
+  const find = (re, rows) => { for (const r of rows) { const j = (grid[r] || []).map(T).findIndex((c) => re.test(c)); if (j >= 0) return j; } return -1; };
+  const C = {
+    oc: head.findIndex((c) => /^(output )?code\b/i.test(c)), proj: head.findIndex((c) => PROJ.test(c)),
+    outp: head.findIndex((c) => /^(outputs?|output\/s|expected outputs?|objectives?)$/i.test(c)), ac: head.findIndex((c) => /activity code/i.test(c)),
+    act: head.findIndex((c) => /^activit(y|ies)$/i.test(c)), pi: head.findIndex((c) => /performance indicator/i.test(c)),
+    phys: find(/^total physical/i, sub), mooe: find(/^mooe$/i, sub), sef: find(/^sef$/i, sub), oth: find(/^(others|siif)\b/i, sub),
+  };
+  if (C.mooe < 0 && C.oth < 0) return null;
+  const n = (v) => { const x = Number(String(v ?? "").replace(/[₱,\s]/g, "")); return isFinite(x) && x > 0 && x < 1e9 ? x : 0; };
+  const out = [];
+  let proj = "", pOut = "", pPI = "", last = null, section = "";
+  for (let r = hr + 1; r < grid.length; r++) {
+    const x = grid[r].map(T);
+    if (!x.some(Boolean)) continue;
+    const lead = x.slice(0, 6).join(" ");
+    if (/prepared by|reviewed by|approved by|noted by|recommending/i.test(lead)) break;
+    if (/^(grand )?total\b/i.test(lead) || /^(sub)?total\b/i.test(x[C.proj] || "")) continue;
+    if (r <= hr + 3 && x.some((c) => /^(q[1-4]|jan\.?|october|target|amount|total physical|mooe|sef|siif)$/i.test(c)) && !x[C.proj]) continue;   // the header rows under the main header
+    const m = C.mooe >= 0 ? n(x[C.mooe]) : 0, s = C.sef >= 0 ? n(x[C.sef]) : 0, o = C.oth >= 0 ? n(x[C.oth]) : 0, money = m + s + o > 0;
+    const ac = C.ac >= 0 && /^AC[-\s]/i.test(x[C.ac]);
+    const t = x[C.proj] || "";
+    const own = (j) => (j >= 0 && x[j] && x[j] !== t ? x[j] : "");   // a merged title repeats itself in the cells it covers
+    if (t) {
+      if (PROJ.test(t)) continue;
+      if (t === t.toUpperCase() && !own(C.outp) && !own(C.pi) && !money && !ac) { section = t; proj = ""; last = null; continue; }   // a section row (SBM area)
+      proj = t; pOut = own(C.outp); pPI = own(C.pi); last = null;
+      if (!money && !ac) continue;   // a project row; its activities follow
+    }
+    if (!proj && section && (money || ac)) proj = niceName(section);   // activities straight under a section (e.g. OVERHEAD)
+    if (!proj || (!money && !ac)) continue;
+    if (!ac && !t && last && !x[C.act] && !x[C.pi]) { last.mooe += m; last.sef += s; last.oth += o; continue; }   // another fund line of the same activity
+    last = { proj, output: own(C.outp) || pOut, act: x[C.act] || x[C.pi] || "", pi: x[C.pi] || pPI, phys: C.phys >= 0 ? x[C.phys] : "", mooe: m, sef: s, oth: o, link: proj, oc: C.oc >= 0 ? x[C.oc] : "", ac: ac ? x[C.ac] : "", sec: section };
+    out.push(last);
+  }
+  return out;
+}
+
 // AIP workbook: header with project/activity and money columns
 function aipFromGrid(grid) {
+  const tpl = aipFromTemplate(grid);
+  if (tpl) return tpl;
   const out = [];
   for (let r0 = 0; r0 < Math.min(grid.length, 15); r0++) {
     // the header may be one row, or two rows (e.g. "Project" above, "MOOE | SEF" below) when merged cells were not kept
@@ -91,7 +160,7 @@ function aipFromGrid(grid) {
     const sef = row.findIndex((c) => /sef/i.test(c));
     const oth = row.findIndex((c) => /other|donat|lgu/i.test(c));
     const tot = row.findIndex((c) => /total|amount|cost|budget/i.test(c));
-    const n = (v) => Number(String(v ?? "").replace(/[₱,\s]/g, "")) || 0;
+    const n = (v) => { const x = Number(String(v ?? "").replace(/[₱,\s]/g, "")) || 0; return x >= 1e9 ? 0 : x; };   // a 10-digit account code is not an amount
     let lastProj = "";
     for (let k = r + 1; k < grid.length; k++) {
       const x = grid[k].map((c) => (c === null || c === undefined ? "" : String(c).trim()));
@@ -261,12 +330,17 @@ async function analyzeUploads(files, log) {
         try { book2 = parseBook2(sheets); } catch (e) { console.error(e); rep.notes.push(`${f.name}: looks like a Book 2 workbook but could not be read (${e.message || e}).`); }
         if (book2) continue;
       }
+      const fileAip = [];
       for (const sh of sheets) {
+        if (/ppmp|procurement/i.test(sh.name) || /PROJECT PROCUREMENT MANAGEMENT/i.test(sh.title)) continue;   // the PPMP lists items, not the plan
         const fr = finRowsFromGrid(sh.grid, "");
         if (fr.length) { finRows = finRows.concat(fr); continue; }
         const a = aipFromGrid(sh.grid);
-        if (a.length) { aip = aip.concat(a); const y = (sh.title + " " + f.name).match(YEAR); if (y) state.aipYear = y[1]; }
+        if (a.length) { fileAip.push({ name: sh.name, a }); const y = (sh.title + " " + f.name).match(YEAR); if (y) state.aipYear = y[1]; }
       }
+      // a workbook with the full AIP and a "MOOE only" copy of it: use the full AIP only
+      const keep = fileAip.length > 1 && fileAip.some((x) => !/mooe\s*only/i.test(x.name)) ? fileAip.filter((x) => !/mooe\s*only/i.test(x.name)) : fileAip;
+      for (const x of keep) aip = aip.concat(x.a);
     } else if (kind === "image") {
       images.push({ name: f.name, src: await fileToDataUrl(f), inHeader: /logo|seal/i.test(f.name), size: f.size, order: /logo|seal/i.test(f.name) ? -1 : 0 });
     } else rep.notes.push(`${f.name}: not a Word, Excel, PDF or picture file, so it was skipped.`);
@@ -364,7 +438,11 @@ async function analyzeUploads(files, log) {
     rep.notes.push(`The SIP's six-year financial plan could not be read (it is usually a picture), so the Financial Plan is built from the AIP ${y || ""}. Add the SIP figures in Edit → Financial Plan if needed.`);
   }
   if (!(b2r && state.aip.length)) state.aip = aip;
-  for (const p of state.ppas) if (!p.outcome || p.outcome === 2) p.outcome = guessOutcome(p);
+  for (const p of state.ppas) if (!p.outcome || p.outcome === 2) p.outcome = guessOutcome(p, aip.filter((a) => normName(a.proj) === normName(p.name)));
+  if (!(b2r && b2r.fin) && state.fin && state.fin.length) {   // financial-plan blocks follow their project's outcome, in outcome order
+    for (const e of state.fin) { const p = state.ppas.find((x) => x.code === e[2]); if (p && p.outcome) e[0] = Number(p.outcome) || e[0]; }
+    state.fin = state.fin.map((e, i) => [e, i]).sort((a, b) => (Number(a[0][0]) || 9) - (Number(b[0][0]) || 9) || a[1] - b[1]).map((x) => x[0]);
+  }
 
   // narrative
   log("Writing starter narratives…");
