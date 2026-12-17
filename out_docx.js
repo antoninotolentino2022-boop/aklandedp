@@ -331,7 +331,7 @@ for (const g of groups(D.ind)) {
       const cells = [];
       if (k === 0) cells.push(C(it.chal.key, iw[0], { bold: true, size: 15, rowSpan: it.chal.imm.length }));
       cells.push(C(`${k + 1}. ${im}`, iw[1], { size: 15 }), C(s[0], iw[2], { size: 15 }), C(s[1], iw[3], { size: 15 }),
-        C(ppaFull(s[2]), iw[4], { size: 15, bold: true, color: NAVY }));
+        C([s[2], ...(s[3] || [])].map(ppaFull).filter(Boolean).join("; "), iw[4], { size: 15, bold: true, color: NAVY }));
       irows.push(HR(cells));
     });
   }

@@ -129,7 +129,7 @@ function finFromRows(state, rows) {
   let cur = null;
   for (const r of rows) {
     const level = txt(r[0]) || "All", pname = (txt(r[1]) || "Unnamed project").trim(), origin = /new/i.test(r[14] || "") ? "NEW" : /aip/i.test(r[14] || "") ? "AIP" : "SIP";
-    let p = state.ppas.find((x) => (typeof normName === "function" ? normName(x.name) === normName(pname) : x.name.toLowerCase() === pname.toLowerCase()));
+    let p = state.ppas.find((x) => x.name === pname) || state.ppas.find((x) => (typeof normName === "function" ? normName(x.name) === normName(pname) : x.name.toLowerCase() === pname.toLowerCase()));
     if (!p) {
       p = { code: nextCode(state), name: pname, acr: "", status: origin === "NEW" ? "New (proposed)" : "Continue (SIP 2023–2028)", outcome: 2, lead: "", desc: "" };
       state.ppas.push(p);

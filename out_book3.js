@@ -318,7 +318,7 @@ for (const o of [1, 2, 3, 4, 5]) {
       if (k === 0) cells.push(C([P(`${it.no}. ${it.title}${it.nlevel && it.nlevel !== "All rows" ? " – " + it.nlevel : ""}`, { size: 15, bold: true, align: AlignmentType.LEFT, after: 40, line: 240 }), P(it.chal.key, { size: 15, align: AlignmentType.LEFT, after: 0, line: 240 })], sdw[0], { rowSpan: st.length }));
       const o2s = outOf(s[2]);
       cells.push(C(s[0], sdw[1], { size: 15 }), C(s[1], sdw[2], { size: 15 }),
-        C([P(ppaFull(s[2]) || "School-initiated intervention", { size: 15, bold: true, color: SDO, align: AlignmentType.LEFT, after: 30, line: 240 }), P(o2s ? `${o2s}` : `${(PPA[s[2]] || {}).name || "Intervention"} implemented with its target learners/teachers reached every year until 2028`, { size: 15, align: AlignmentType.LEFT, after: 0, line: 240 })], sdw[3]));
+        C([P([s[2], ...(s[3] || [])].map(ppaFull).filter(Boolean).join("; ") || "School-initiated intervention", { size: 15, bold: true, color: SDO, align: AlignmentType.LEFT, after: 30, line: 240 }), P(o2s ? `${o2s}` : `${(PPA[s[2]] || {}).name || "Intervention"} implemented with its target learners/teachers reached every year until 2028`, { size: 15, align: AlignmentType.LEFT, after: 0, line: 240 })], sdw[3]));
       sdrows.push(HR(cells));
     });
   }

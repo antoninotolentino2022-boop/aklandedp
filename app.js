@@ -707,7 +707,7 @@ function toD() {
     const n = state.narr[g.items[0].id];
     if (!n) continue;
     const it = g.items.find((i) => i.dash.src !== "NA"); if (!it) continue;
-    it.stock = n.stock.filter((s) => s[1] || s[2]).map((s) => (s[1] && !/^none$/i.test(String(s[1]).trim()) ? [s[0], s[1], exactReason(s[2], it, g)] : s));
+    it.stock = n.stock.filter((s) => s[1] || s[2]).map((s) => (s[1] && !/^none$/i.test(String(s[1]).trim()) ? [s[0], s[1], exactReason(s[2], it, g)] : [...s]));
     if (g.items.length > 1) it.nlevel = n.lab || "All rows";
     const imm = n.imm.filter((x) => x && x.trim());
     if (n.swot && (n.swot.S || n.swot.W) && n.key && imm.length) {
@@ -722,8 +722,9 @@ function toD() {
   const aip_total = { mooe: 0, sef: 0, oth: 0, tot: 0 };
   const aip = state.aip.map((a) => { const t = a.mooe + a.sef + a.oth; aip_total.mooe += a.mooe; aip_total.sef += a.sef; aip_total.oth += a.oth; aip_total.tot += t; return { ...a, tot: t }; });
   const school = { ...S, plan_period: "2026–2028 (Phase 2, Basecamp 1)", baseline_sy: "SY 2025–2026" };
-  return { school, theme: state.theme, enrol: [], trend: state.trend.filter((r) => r[0]), personnel: state.personnel.filter((r) => r[0]),
+  const D = { school, theme: state.theme, enrol: [], trend: state.trend.filter((r) => r[0]), personnel: state.personnel.filter((r) => r[0]),
     facts: state.facts.filter((r) => r[0]), team: state.team.filter((r) => r[0]), ppas, org: state.org, ind: items, fin, aip, aip_total, text: buildText(), outcomes: OUTCOMES };
+  return typeof completeBook2 === "function" ? completeBook2(D) : D;
 }
 
 
@@ -871,6 +872,7 @@ function viewHelp(m) {
   <li><b>Read and analyze</b> – the app reads the KPI targets, projects, planning team, SWOT, pictures and financial plan, and writes the plan. It lists what it found and what is missing.</li>
   <li><b>Create</b> – downloads the three Book 2 files in one zip. Open them and check them before submitting.</li>
   <li><b>The school changed since its 2023 SIP</b> (for example, it is now an integrated school) – the app uses the name in the Division's school list for your School ID and sets the levels offered from it. Check <i>Edit: School</i>, then click <b>Save school details</b>: saved details come first, and uploading files again will not replace them.</li>
+  <li><b>Complete Book 2 in the Division format</b> – when the files are made, every SWOT statement is put in the Division pattern (a number and <i>which led to</i> / <i>which resulted to</i>; <i>IF … THEN …</i>), the whole-school SWOT Matrix is completed from the KPI SWOT, every PPA in the strategic interventions gets a financial-plan block with targets for 2026–2028, and every funded PPA is linked to a strategy. Amounts not in the AIP are marked <i>estimated</i>; years carried from the AIP are marked <i>projected</i> – the Planning Team confirms them.</li>
   <li><b>Corrections after the Division review</b> – upload your reviewed Book 2 PDF (the one returned by the Division, or the PDF you submitted) in step 1 and click <i>Read and analyze</i>. The app reads it, makes the corrections it can (SWOT pattern, If-then, challenges as problems, strategic directions and interventions, PPAs, financial plan links) and lists what you must still complete. Check them, then create the corrected Book 2 files and resubmit.</li>
   <li><b>Division check</b> – before submitting, open the <i>Division check</i> tab and click <i>Check my Book 2</i>. It checks your Book 2 the way the Division reviews it: (1) targets and stock-taking reasons, (2) SWOT, challenges, strategic directions and interventions, (3) the financial plan and its link to the strategic interventions. Fix what it lists. Comments released by the Division appear on the <i>Make the files</i> and <i>Checks</i> pages.</li>
   <li><b>Submit to the Division</b> – click <i>Open the Division upload form</i>, upload the three files in the Google Form (follow the form's instructions on file type, e.g. save the Word SIP as PDF with File → Save As → PDF if the form asks for PDF), then come back and click <i>I have submitted</i>.</li>

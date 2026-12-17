@@ -87,7 +87,13 @@ const SWOT_TEXT = { o2_6: "Functional", o2_7: "Functional", o2_9: "Functional", 
 function swotSize() {
   const num = (x) => parseFloat(String(x || "").replace(/[^0-9.]/g, "")) || 0;
   let T = num(state.school.teachers) || num((state.personnel || []).reduce((a, r) => a + num(r[1]), 0));
-  let L = state.trend && state.trend.length ? num(state.trend[0][1]) : 0;
+  const tr = (state.trend || []).filter((r) => r && r[0]);
+  let L = 0;
+  const tot = tr.find((r) => /total/i.test(r[0]));
+  if (tot) L = num(tot[1]);
+  else if (tr.length > 1 && tr.every((r) => /kinder|grade|^g\s*\d|^k\b|elementary|junior|senior/i.test(r[0]))) L = tr.reduce((a, r) => a + num(r[1]), 0);   // rows by grade: add them up
+  else if (tr.length) L = Math.max(...tr.slice(0, 1).map((r) => num(r[1])));
+  if (T && L && T > L / 8) T = 0;   // more teachers than one per 8 learners: a misread figure
   if (!T && L) T = Math.max(3, Math.round(L / 30)); if (!L && T) L = T * 30;
   if (!T) T = 10; if (!L) L = 300;
   return { T, L };

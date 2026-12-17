@@ -91,7 +91,7 @@ async function buildSipXlsx(D, IMG) {
   const PPA = Object.fromEntries(D.ppas.map((p) => [p.code, p]));
   const ppaFull = (c) => (PPA[c] ? `${PPA[c].name}${PPA[c].acr && PPA[c].acr.trim() ? " (" + PPA[c].acr.trim() + ")" : ""}` : "");
   // QBEDP indicator a project serves (through the Strategic Intervention sheet), for financial-plan rows that carry none
-  const indOf = (code) => { const it = D.ind.find((i) => (i.strat || []).some((x) => x[2] === code)); return it ? it.title.replace(/\s*:\s*$/, "") + (/:\s*$/.test(it.title) && it.level ? " " + it.level : "") : ""; };
+  const indOf = (code) => { const it = D.ind.find((i) => (i.strat || []).some((x) => x[2] === code || (x[3] || []).includes(code))); return it ? it.title.replace(/\s*:\s*$/, "") + (/:\s*$/.test(it.title) && it.level ? " " + it.level : "") : ""; };
   const FOOT = `${S.short} – DEDP-aligned SIP 2026–2028`;
   const wb = new ExcelJS.Workbook();
   wb.creator = S.head; wb.calcProperties.fullCalcOnLoad = true;
@@ -320,7 +320,7 @@ async function buildSipXlsx(D, IMG) {
       const start = sh.r;
       c.imm.forEach((im, k) => {
         const st = it.strat[k] || ["", "", ""];
-        sh.row([[1, c.key, { bold: true }], [2, `${k + 1}. ${im}`, null], [3, st[0], null], [4, st[1], null], [5, ppaFull(st[2]), { bold: true, color: NAVY }]]);
+        sh.row([[1, c.key, { bold: true }], [2, `${k + 1}. ${im}`, null], [3, st[0], null], [4, st[1], null], [5, [st[2], ...(st[3] || [])].map(ppaFull).filter(Boolean).join(";\n"), { bold: true, color: NAVY }]]);
       });
       if (c.imm.length > 1) ws.mergeCells(start, 1, sh.r - 1, 1);
     }
@@ -415,7 +415,7 @@ async function buildSipXlsx(D, IMG) {
     [5, "Outcome", HDR], [6, "Lead Person", HDR], [7, "Description", HDR], [8, "Linked QBEDP Indicators", HDR]]);
   const linked = (code) => {
     const nos = [];
-    for (const i of D.ind) if (i.strat.some((s) => s[2] === code)) {
+    for (const i of D.ind) if (i.strat.some((s) => s[2] === code || (s[3] || []).includes(code))) {
       const tag = `O${i.outcome < 6 ? i.outcome : "L"}-#${i.no}`;
       if (!nos.includes(tag)) nos.push(tag);
     }

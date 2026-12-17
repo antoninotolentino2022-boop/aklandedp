@@ -35,7 +35,7 @@ const rvShort = (t, n = 90) => { t = rvS(t).replace(/\s+/g, " "); return t.lengt
 const rvNoNum = (t) => rvS(t).replace(/^\s*\d+(\.\d+)*\s*([.)]|\s[–-])\s*/, "");
 const rvNA = (v) => /^(nda|n\/?a|na|none|—|-|–)?$/i.test(rvS(v));
 const rvKey = (name) => rvS(name).split("\n")[0].replace(/\(.*?\)/g, " ").replace(/^\s*\d+(\.\d+)*[.)]?\s*/, "").replace(/\bproject\b/gi, " ").toLowerCase().replace(/[^a-z0-9ñ]+/g, " ").trim();
-const rvAcr = (name) => { const m = rvS(name).split("\n")[0].match(/\b(?:project\s+)?([A-Z][A-Z0-9]{2,})\b/); return m ? m[1].toLowerCase() : ""; };
+const rvAcr = (name) => { const t = rvS(name).split("\n")[0], p = t.match(/\bproject\s+([A-Za-z0-9][A-Za-z0-9-]{1,})\b/i); if (p && /[A-Z0-9]/.test(p[1].slice(0, 2))) return p[1].toLowerCase(); const m = t.match(/\b([A-Z][A-Z0-9]{2,})\b/); return m ? m[1].toLowerCase() : ""; };   // "Project UP", "Project 2Es"
 const rvSame = (a, b) => { const A = rvKey(a), B = rvKey(b); if (!A || !B) return false; if (A === B || (A.length > 8 && B.includes(A)) || (B.length > 8 && A.includes(B))) return true; const x = rvAcr(a), y = rvAcr(b); return !!(x && y && x === y); };
 const rvPlace = (t) => /^na\b|^not applicable/i.test(rvS(t)) || /^(n\.?|\d+(\.\d+)*\.?|none\b.*|n\/?a|—|-|why (stop|modify|continue|need to modify)\??)$/i.test(rvS(t)) || /^why\b.*\?$/i.test(rvS(t));
 const rvNum = (v, other) => { const t = rvS(v).replace(/,/g, ""); const n = parseFloat(t); if (isNaN(n)) return null; if (/%/.test(t)) return n; return /%/.test(rvS(other)) && n <= 1 ? n * 100 : n; };
@@ -152,11 +152,31 @@ function reviewSheets(sheets, opt = {}) {
         if (ec >= 0 && /\(choose\)/i.test(row[ec])) add("R07", { text: `SWOT, ${ind}: the Existing Strategies cell still reads "(choose)". Please name the PPA.` }, "SWOT Analysis");
         if (ec >= 0) for (const st of stops) if (rvSame(st.pap, row[ec].replace(/^name of ppa:\s*/i, ""))) addA("R15", { pap: st.pap, ind }, "SWOT Analysis");
         const bad = (c, re, num) => { if (c < 0) return ""; for (const x of stmts(row[c])) if (!(re.test(x) && (!num || MEAS.test(x)))) return x; return ""; };
-        const bS = bad(sc, /(that|which)\s+led\s+to/i, true), bW = bad(wc, /(that|which)\s+result(ed|s)\s+(to|in)/i, true);
+        const bS = bad(sc, /(that|which)\s*led\s+to/i, true), bW = bad(wc, /(that|which)\s*result(ed|s)\s+(to|in)/i, true);
         const bO = bad(oc, /^\s*if\b[\s\S]*\bthen\b/i), bT = bad(tc, /^\s*if\b[\s\S]*\bthen\b/i);
         if (bS || bW) addA("R08", { ind, kinds: [bS && "strengths", bW && "weaknesses"].filter(Boolean), text: rvShort(bS || bW, 100) }, "SWOT Analysis");
         if (bO || bT) addA("R09", { ind, kinds: [bO && "opportunities", bT && "threats"].filter(Boolean), text: rvShort(bO || bT, 100) }, "SWOT Analysis");
       }
+    }
+  }
+
+  // ---- 2. SWOT Matrix (whole-school and per-KPI matrix files): the same statement pattern
+  for (const mx of sheets.filter((x) => /swot\s*matrix/i.test(x.name))) {
+    const g = mx.grid, stm = (t) => rvS(t).split(/\n+|\s(?=\d{1,2}[.)]\s*[A-Z])/).map(rvNoNum).filter((x) => x.split(/\s+/).length > 3 && !/^(na|n\/a)\b|^not applicable/i.test(x));
+    const MEAS = /\d|\b(functional|non-functional|not functional|available|not available|very satisfactory|outstanding|satisfactory|implementing unit|all|none|no)\b/i;
+    let ind = "SWOT Matrix (whole school)";
+    for (let r = 0; r < g.length - 1; r++) {
+      const row = g[r].map(rvS), full = row.filter(Boolean);
+      if (full.length === 1 && /^\d+\.\s/.test(full[0])) { ind = "SWOT Matrix, " + rvShort(rvNoNum(full[0]), 80); continue; }
+      const kinds = row.map((c) => (/^strengths?\b/i.test(c) ? "S" : /^weakness/i.test(c) ? "W" : /^opportunit/i.test(c) ? "O" : /^threats?\b/i.test(c) ? "T" : ""));
+      if (!kinds.some(Boolean)) continue;
+      const nx = g[r + 1].map(rvS);
+      const bad = { S: "", W: "", O: "", T: "" };
+      kinds.forEach((k, c) => { if (!k) return; for (const x of stm(nx[c])) {
+        const ok = k === "S" ? /(that|which)\s+led\s+to/i.test(x) && MEAS.test(x) : k === "W" ? /(that|which)\s+result(ed|s)\s+(to|in)/i.test(x) && MEAS.test(x) : /^\s*if\b[\s\S]*\bthen\b/i.test(x);
+        if (!ok) { bad[k] = x; break; } } });
+      if (bad.S || bad.W) addA("R08", { ind, kinds: [bad.S && "strengths", bad.W && "weaknesses"].filter(Boolean), text: rvShort(bad.S || bad.W, 100) }, "SWOT Matrix");
+      if (bad.O || bad.T) addA("R09", { ind, kinds: [bad.O && "opportunities", bad.T && "threats"].filter(Boolean), text: rvShort(bad.O || bad.T, 100) }, "SWOT Matrix");
     }
   }
 
@@ -207,7 +227,7 @@ function reviewSheets(sheets, opt = {}) {
       if (!v) addA("R11", { ind, text: `the strategic direction "${rvShort(d, 70)}" has no strategic intervention. The intervention states how it will be done.` }, "Strategic Intervention");
       else if (v.split(/\s+/).length <= 3) addA("R11", { ind, text: `the strategic intervention "${v}" does not say how. State a concrete, measurable action.` }, "Strategic Intervention");
       else if (d && rvKey(d) === rvKey(v)) addA("R11", { ind, text: `the strategic direction and intervention are the same ("${rvShort(d, 60)}"). The direction says what; the intervention says how.` }, "Strategic Intervention");
-      if (pc >= 0) { if (!rvS(p)) addA("R11", { ind, text: `the intervention "${rvShort(v || d, 60)}" has no proposed PPA.` }, "Strategic Intervention"); else { const qs = p.split(/\n|;|\s\/\s/).map((x) => x.replace(/^\(under\s*/i, "").replace(/\)$/, "").trim()).filter((x) => x.length > 2); proposed.push(...qs); pcells.push(qs); } }
+      if (pc >= 0) { if (!rvS(p)) addA("R11", { ind, text: `the intervention "${rvShort(v || d, 60)}" has no proposed PPA.` }, "Strategic Intervention"); else { const qs = p.split(/\n|;|\s\/\s/).map((x) => (/^\(under\s*/i.test(x.trim()) ? x.trim().replace(/^\(under\s*/i, "").replace(/\)$/, "") : x).trim()).filter((x) => x.length > 2); proposed.push(...qs); pcells.push(qs); } }
     }
   }
 
@@ -235,7 +255,9 @@ function reviewSheets(sheets, opt = {}) {
       for (let r = hr + 1; r < g.length; r++) {
         const row = g[r].map(rvS), ptxt = pcol >= 0 ? row[pcol] : "";
         if (!ptxt || /^subtotal|^grand total|^rows tagged/i.test(row[0] || "") || row.some((c) => /expected\s*end\s*output|^fy\s*20\d\d/i.test(c))) continue;
-        const name = ptxt.split(/\n|\s(?=Objective:|Strategy:|\[)/)[0].trim();
+        const under = ptxt.match(/\(under\s+([^\n]+?)\)\s*(\n|$)/i);   // "label (under PPA)": the block belongs to the PPA
+        const name = under ? under[1].trim() : ptxt.split(/\n|\s(?=Objective:|Strategy:|\[)/)[0].trim();
+        if (/^(outcome\s*\d|strategic levers|objective:|\[|subtotal|grand total|note\b)/i.test(name) || name.split(/\s+/).length > 14) continue;   // headings, objective lines and notes
         if (!blocks.has(name)) blocks.set(name, { name, rows: 0, noP: new Set(), noF: new Set(), obj: ((ptxt.match(/objective:\s*(as stated in[^\n\[]*)/i) || [])[1] || "").trim() });
         const b = blocks.get(name);
         if (ocol >= 0 && !row[ocol]) continue;

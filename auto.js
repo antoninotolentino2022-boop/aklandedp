@@ -13,8 +13,14 @@ function addPPA(name, acr) {
   let m = String(name).match(/^(.*?)\s*\(([^)]{6,})\)?\s*$/);
   if (m && !acr) { name = m[1]; acr = m[2]; }
   name = niceName(name); if (/^programs?\s*\/?\s*projects?$/i.test(name) || name.length < 3) return null;
-  const key = normName(name);
-  let p = state.ppas.find((x) => normName(x.name) === key);
+  const key = normName(name), A = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9ñ]+/g, " ").trim();
+  // two projects may share a short name ("Project UP" for pupils and "Project UP" for personnel): the meaning tells them apart
+  const same = state.ppas.filter((x) => normName(x.name) === key);
+  let p = same.find((x) => x.name === name && (!acr || !x.acr || A(x.acr) === A(acr))) || same.find((x) => acr && x.acr && A(x.acr) === A(acr)) || same.find((x) => !acr || !x.acr);
+  if (!p && same.length && acr) {   // a second project with the same short name: its meaning goes into its name
+    name = `${name} – ${acr.replace(/\s+/g, " ").trim()}`; acr = "";
+    p = state.ppas.find((x) => x.name === name);
+  }
   if (p) { if (!p.acr && acr) p.acr = acr.replace(/\s+/g, " ").trim(); return p; }
   p = { code: nextCode(state), name, acr: (acr || "").replace(/\s+/g, " ").trim(), status: SIP_, outcome: 2, lead: "", desc: "" };
   state.ppas.push(p); return p;
@@ -401,7 +407,14 @@ async function analyzeUploads(files, log) {
       return [y, String(total), (k === 0 ? "SIP target for 2025 (baseline)" : "SIP target") + ": " + parts.map(([id, v]) => ({ o2_1k: "Kinder", o2_1e: "Elem", o2_1j: "JHS", o2_1s: "SHS" })[id] + " " + v).join(" • ")];
     }).filter((r) => +r[1]);
   }
-  const teachers = ["o1_3", "o1_3j", "o1_3s"].map((id) => T[id] && T[id].src === "SIP" ? num(T[id].t[0]) : 0);
+  // a teacher count, not the IPCRF percentage written in the same KPI row (e.g. "100" = 100%)
+  const learners = state.trend && state.trend[0] ? num(state.trend[0][1]) : 0;
+  const teachers = ["o1_3", "o1_3j", "o1_3s"].map((id) => {
+    if (!(T[id] && T[id].src === "SIP")) return 0;
+    const raw = String(T[id].t[0] ?? ""), v = num(raw);
+    if (/%/.test(raw) || (learners && v > learners / 8) || (!learners && v >= 100)) return 0;
+    return v;
+  });
   if (teachers[0]) { state.personnel = [["Teachers (from the SIP)", String(teachers[0])]]; state.school.teachers = String(teachers[0]); }
   state.facts = [["School ID", s.id || ""], ["Address", s.address || ""], ["District", s.district || ""], ["Levels offered", s.cover_line],
     ["Source", "Read from the uploaded SIP 2023–2028" + (aip.length ? " and AIP " + (state.aipYear || "") : "")]].filter((r) => r[1]);
@@ -438,7 +451,7 @@ async function analyzeUploads(files, log) {
     rep.notes.push(`The SIP's six-year financial plan could not be read (it is usually a picture), so the Financial Plan is built from the AIP ${y || ""}. Add the SIP figures in Edit → Financial Plan if needed.`);
   }
   if (!(b2r && state.aip.length)) state.aip = aip;
-  for (const p of state.ppas) if (!p.outcome || p.outcome === 2) p.outcome = guessOutcome(p, aip.filter((a) => normName(a.proj) === normName(p.name)));
+  for (const p of state.ppas) if (!p.outcome || p.outcome === 2) p.outcome = guessOutcome(p, aip.filter((a) => a.proj === p.name));
   if (!(b2r && b2r.fin) && state.fin && state.fin.length) {   // financial-plan blocks follow their project's outcome, in outcome order
     for (const e of state.fin) { const p = state.ppas.find((x) => x.code === e[2]); if (p && p.outcome) e[0] = Number(p.outcome) || e[0]; }
     state.fin = state.fin.map((e, i) => [e, i]).sort((a, b) => (Number(a[0][0]) || 9) - (Number(b[0][0]) || 9) || a[1] - b[1]).map((x) => x[0]);
