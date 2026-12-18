@@ -91,7 +91,7 @@ function guessSchool(text, fname) {
   else if (/integrated school/i.test(nm)) info.levels = shs ? "K12" : "K10";
   else if (/national high school/i.test(nm)) info.levels = "SEC";
   // School Head: the most frequent real name written before a head's position (not a committee title)
-  const JUNK = /COORDINATOR|COMMITTEE|CHAIR|MEMBER|OFFICER|FACILIT|PROGRAM|TEACHER|ADVISER|PRESIDENT|SCHOOL|PLAN|TEAM|DIVISION|DISTRICT|REPORT|SIGNATURE|APPROVED|PREPARED|NOTED|HEAD|PTA|SGC|SPT|GPTA|LEARNER|STUDENT|PARENT|BARANGAY|CAPTAIN|KAGAWAD|LGU|OFFICIAL|REPRESENTATIVE|MANAGEMENT|DEVELOPMENT|IMPROVEMENT|OBJECTIVE|STRATEG/;
+  const JUNK = /FOCAL|PERSON\b|COORDINATOR|COMMITTEE|CHAIR|MEMBER|OFFICER|FACILIT|PROGRAM|TEACHER|ADVISER|PRESIDENT|SCHOOL|PLAN|TEAM|DIVISION|DISTRICT|REPORT|SIGNATURE|APPROVED|PREPARED|NOTED|HEAD|PTA|SGC|SPT|GPTA|LEARNER|STUDENT|PARENT|BARANGAY|CAPTAIN|KAGAWAD|LGU|OFFICIAL|REPRESENTATIVE|MANAGEMENT|DEVELOPMENT|IMPROVEMENT|OBJECTIVE|STRATEG/;
   const heads = {};
   for (const m of text.matchAll(/([A-Z][A-Z.ñÑ ]{6,40}?)\s*[,\n]\s*(School Principal(?: [IV]+)?|Principal [IV]+|Head Teacher [IV]+|Teacher-in-Charge|School Head)/g)) {
     const n = m[1].trim().replace(/^(?:DR|MRS?|MS)\.\s*/, "");

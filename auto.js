@@ -298,6 +298,7 @@ async function analyzeUploads(files, log) {
   state = blankState(); SIPIMG = [];
   if (typeof CLOUD !== "undefined" && CLOUD.user && CLOUD.user.role === "school") state.school.id = CLOUD.user.school;
   let docs = 0, finRows = [], aip = [], images = [], book2 = null, wordProj = [];
+  const textPool = [];   // words from every file, to tell apart schools whose names end alike
   for (const f of files) {
     const kind = await sniffFile(f);   // the real type, from the file's contents (any Word, Excel or PDF version)
     if (kind === "pdf" && !book2 && typeof book2SheetsFromPdf === "function") {   // a Book 2 saved as PDF (checked by the Division or not)
@@ -326,6 +327,7 @@ async function analyzeUploads(files, log) {
       if (!state.team.length) { const t = teamFromTables(r.tables); if (t.length >= 3) state.team = t; }
       const sw = swotFromTables(r.tables); for (const k of "SWOT") if (!state.org[k].length) state.org[k] = sw[k];
       for (const t of r.tables) finRows = finRows.concat(finRowsFromGrid(t, ""));
+      textPool.push(String(r.text || "").slice(0, 200000));
       if (!state.school.motto) { const m = r.text.match(/(?:motto|tagline)\s*[:\-–]\s*([^\n]{6,90})/i); if (m) state.school.motto = m[1].trim(); }
     } else if (kind === "excel") {
       log(`Reading ${f.name}…`);
@@ -336,6 +338,7 @@ async function analyzeUploads(files, log) {
         try { book2 = parseBook2(sheets); } catch (e) { console.error(e); rep.notes.push(`${f.name}: looks like a Book 2 workbook but could not be read (${e.message || e}).`); }
         if (book2) continue;
       }
+      textPool.push(f.name + " " + sheets.map((sh) => sh.title + " " + sh.grid.slice(0, 8).flat().join(" ")).join(" "));
       const fileAip = [];
       for (const sh of sheets) {
         if (/ppmp|procurement/i.test(sh.name) || /PROJECT PROCUREMENT MANAGEMENT/i.test(sh.title)) continue;   // the PPMP lists items, not the plan
@@ -358,6 +361,20 @@ async function analyzeUploads(files, log) {
 
   // profile
   const s = state.school;
+  // a name read only in part ("NORTE ELEMENTARY SCHOOL" for Camanci Norte ES): the listed school whose name ends the same way,
+  // in the same district or named in full in the uploaded files
+  if (s.name && !s.id && typeof AKLAN_SCHOOLS !== "undefined") {
+    const nz = (t) => String(t || "").toLowerCase().replace(/\s*\(.*?\)/g, "").replace(/[^a-z0-9ñ]+/g, " ").trim();
+    const nm = nz(s.name);
+    if (!AKLAN_SCHOOLS.some((x) => nz(x[1]) === nm)) {
+      const hay = " " + nz(textPool.join(" ")) + " ";
+      let c = AKLAN_SCHOOLS.filter((x) => nz(x[1]).endsWith(" " + nm));
+      const inText = c.filter((x) => hay.includes(" " + nz(x[1]).split(" ").slice(0, -2).join(" ") + " "));
+      if (s.district && c.some((x) => nz(x[2]) === nz(s.district))) c = c.filter((x) => nz(x[2]) === nz(s.district));
+      const pick = c.length === 1 ? c[0] : inText.length === 1 ? inText[0] : c.filter((x) => inText.includes(x)).length === 1 ? c.find((x) => inText.includes(x)) : null;
+      if (pick) { rep.notes.push(`The SIP shows the name as ${s.name}; the Division's school list has ${pick[1].toUpperCase()} (School ID ${pick[0]}), so that name is used.`); s.name = pick[1].toUpperCase(); s.short = shortOf(pick[1]); s.id = pick[0]; s.district = s.district || pick[2]; }
+    }
+  }
   // the school as it is now: the Division's list wins over the 2023 SIP when the type of school changed (e.g. now an Integrated School)
   s.sipName = s.name;
   const off = typeof officialSchool === "function" ? officialSchool(s.id) : null;
@@ -473,6 +490,13 @@ async function analyzeUploads(files, log) {
     rep.found.push(`Division corrections: ${fx.fixed.length} made by the app; ${fx.todo.length} for you to complete (listed on the Make the files and Checks pages).`);
   }
 
+  // a School ID or district the files do not give: from the official list, when the school's name matches exactly
+  if (s.name && (!s.id || !s.district) && typeof AKLAN_SCHOOLS !== "undefined") {
+    const nz = (t) => String(t || "").toLowerCase().replace(/\s*\(.*?\)/g, "").replace(/[^a-z0-9ñ]+/g, " ").trim();
+    const hits = AKLAN_SCHOOLS.filter((x) => nz(x[1]) === nz(s.name));
+    if (hits.length === 1) { s.id = s.id || hits[0][0]; s.district = s.district || hits[0][2]; }
+  }
+
   // report
   const cnt = { SIP: 0, NEW: 0, NA: 0 }; struct().forEach((i) => cnt[state.targets[i.id].src]++);
   rep.found.push(`School: ${s.name || "?"}${s.id ? " • School ID " + s.id : ""} • ${s.cover_line}`);
@@ -558,7 +582,7 @@ function viewQuick(m) {
   };
   const btnA = h("button", { class: "big", onclick: analyze }, "Read and analyze");
   let b3el = book3Card();
-  const btnC = h("button", { class: "big", disabled: !state.school.name && !REPORT, onclick: () => generate("all") }, "Create the 3 files");
+  const btnC = h("button", { class: "big", disabled: !state.school.name && !REPORT, onclick: () => generate("all") }, "Create the files");
   m.append(
     h("h2", {}, "Make the DEDP SIP files: upload, read, create, submit, Book 3"),
     h("div", { class: "card step" }, h("div", { class: "num" }, "1"), h("div", {}, h("h3", {}, "Upload"), drop, fileIn, list)),
@@ -581,7 +605,7 @@ function submitCard() {
   const done = state.submitted;
   const stat = h("p", { class: done ? "ok" : "muted" }, done ? `Marked as submitted on ${new Date(done).toLocaleString("en-PH", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}${state.submittedBy ? " by " + state.submittedBy : ""}.` : "After uploading in the form, click “I have submitted” so the Division Office sees it in Monitoring.");
   return h("div", { class: "card step" }, h("div", { class: "num" }, "4"), h("div", {}, h("h3", {}, "Submit to the Division"),
-    h("p", { class: "muted" }, "Upload the 3 files (Word SIP, Excel SIP workbook and SWOT Matrix) in the Division's Google Form. Sign in with your Google account when the form asks."),
+    h("p", { class: "muted" }, "Upload the files in the Division's Google Form, as the form asks (the Book 2 PDF is already named for it, e.g. Elementary_Name of School.pdf). Sign in with your Google account when the form asks."),
     h("div", { class: "row" },
       h("a", { class: "btn big", href: APP.submitUrl, target: "_blank", rel: "noopener" }, "Open the Division upload form"),
       h("button", { class: done ? "ghost" : "", onclick: () => {

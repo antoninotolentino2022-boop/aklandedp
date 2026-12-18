@@ -2,7 +2,10 @@
 // Strategic Intervention, Financial Plan, PPA Directory, School Profile, Stock Taking) back into the app, so that Book 3 uses
 // exactly what the school submitted. Works with workbooks made by this app and with the Division template filled in by hand.
 
-const b2s = (v) => (v === null || v === undefined ? "" : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).replace(/\r/g, "").trim());
+const b2s = (v) => {
+  if (v && typeof v === "object" && !(v instanceof Date)) v = v.error != null ? v.error : v.result !== undefined ? v.result : v.richText ? v.richText.map((t) => t.text).join("") : v.text != null ? v.text : "";
+  return v === null || v === undefined ? "" : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).replace(/\r/g, "").trim();
+};
 const b2norm = (s) => b2s(s).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const b2sheet = (sheets, re) => sheets.find((s) => re.test(s.name));
 const b2strip = (s) => b2s(s).replace(/^\d+[.)]\s*/, "");
@@ -11,7 +14,9 @@ function isBook2Workbook(sheets) {
   const d = b2sheet(sheets, /^dashboard$/i);
   if (!d) return false;
   const txt = d.grid.slice(0, 12).flat().map(b2s).join(" ");
-  return /KPIs?/i.test(txt) && /BASELINE/i.test(txt) && /2026/.test(txt) && (sheets.some((s) => /swot/i.test(s.name)) || /REDP|MIDTERM|DEDP/i.test(txt));
+  // the baseline header can show "#VALUE!" when its formula broke in the school's copy of the template
+  const base = /BASELINE/i.test(txt) || (/#VALUE!|#REF!/.test(txt) && /Phase\s*2/i.test(txt) && /Original/i.test(txt) && /Revised/i.test(txt));
+  return /KPIs?/i.test(txt) && base && /2026/.test(txt) && (sheets.some((s) => /swot/i.test(s.name)) || /REDP|MIDTERM|DEDP/i.test(txt));
 }
 
 // ---------------------------------------------------------------- Dashboard rows
@@ -19,7 +24,8 @@ function b2DashRows(grid) {
   const hr = grid.findIndex((r) => r.some((c) => /^KPIs?$/i.test(b2s(c))));
   if (hr < 0) return [];
   const H = grid[hr].map(b2s), kc = H.findIndex((c) => /^KPIs?$/i.test(c)), nc = Math.max(0, kc - 1);
-  const bc = H.findIndex((c) => /BASELINE/i.test(c));
+  let bc = H.findIndex((c) => /BASELINE/i.test(c));
+  if (bc < 0) bc = H.findIndex((c, k) => k > kc && /^#(VALUE|REF)!$/.test(c));   // broken baseline header in the school's template
   const find = (rows, re, from = 0) => { for (const r of rows) { const row = (grid[r] || []).map(b2s); const i = row.findIndex((c, k) => k >= from && re.test(c)); if (i >= 0) return i; } return -1; };
   const sub = [hr, hr + 1, hr + 2, hr + 3];
   const years = ["2026", "2027", "2028"].map((y) => {
@@ -34,14 +40,16 @@ function b2DashRows(grid) {
     const row = grid[r].map(b2s);
     if (!row.some(Boolean)) continue;
     const text = row[kc], no = row[nc];
-    const merged = text && row[bc] === text;
+    const merged = text && row[bc] === text, full = row.filter(Boolean);
     const om = row.join(" ").match(/Outcome\s*#?\s*(\d)/i);
-    if (merged && om && !/^\d/.test(no)) { oc = +om[1]; continue; }
+    if (om && !/^\d/.test(no) && (merged || full.every((x) => x === full[0]))) { oc = +om[1]; continue; }   // an outcome heading (merged across, or in one cell)
     if (merged && /strategic levers?/i.test(text)) { oc = 6; continue; }
     if (/^(legend|note)/i.test(row[0] || text)) continue;
-    const val = (c) => (c < 0 ? "" : row[c]), num = (c) => (c < 0 ? "" : grid[r][c]);
-    const cell = (cc, vc) => { let v = num(vc); if (typeof v === "number" && v > 0 && v < 1 && !Number.isInteger(v)) v = Math.round(v * 1000) / 10 + "%"; v = b2s(v); const n = b2s(num(cc)); return n && v && n !== v ? `${n}|${v}` : v; };
-    const base = (() => { const b = val(bc); const m = b.match(/^([\s\S]*?)\s*\n?\(([\d.,]+)\)\s*$/); return m ? `${m[2]}|${m[1].trim()}` : b; })();
+    const val = (c) => (c < 0 ? "" : row[c]);
+    const num = (c) => { if (c < 0) return ""; let v = grid[r][c]; if (v && typeof v === "object" && !(v instanceof Date)) v = v.result !== undefined ? v.result : v; if (v instanceof Date && v.getUTCFullYear() < 1901) v = Math.round((v - Date.UTC(1899, 11, 30)) / 864e5); return v; };   // 0 shown as a date → 0
+    const pct = /^percentage/i.test((/^\d+$/.test(no) ? text : gtitle) || "");
+    const cell = (cc, vc) => { let v = num(vc); if (typeof v === "number" && (pct ? v >= 0 && v <= 1 : v > 0 && v < 1 && !Number.isInteger(v))) v = Math.round(v * 1000) / 10 + "%"; v = b2s(v); const n = b2s(num(cc)); return n && v && n !== v ? `${n}|${v}` : v; };
+    const base = (() => { const bn = num(bc); const b = pct && typeof bn === "number" && bn >= 0 && bn <= 1 ? Math.round(bn * 1000) / 10 + "%" : val(bc); const m = b.match(/^([\s\S]*?)\s*\n?\(([\d.,]+)\)\s*$/); return m ? `${m[2]}|${m[1].trim()}` : b; })();
     const t = years.map((c) => (c === null ? "" : cell(c, c + 1)));
     const isVal = !merged && (base || t.some(Boolean));
     if (/^\d+$/.test(no) && !isVal) { gno = no; gtitle = text; continue; }
@@ -195,13 +203,27 @@ function parseBook2(sheets) {
       const tagBack = { "SIP 2023–2028 – targets retained": "SIP", "AIP amounts": "AIP", "New PPA – 2025: NDA": "NEW" };
       const vp = (x) => (x === null || x === "" || /^NDA$/i.test(b2s(x)) ? null : typeof x === "number" ? x : b2s(x));
       const v = (x) => (x === null || x === "" || /^(NDA|-)$/i.test(b2s(x)) ? null : typeof x === "number" ? x : Number(String(x).replace(/[^\d.\-]/g, "")) || 0);
-      let oc = 3, cur = null;
+      let oc = 3, cur = null, strat = "", lastInd = "";
+      // pilot-school layout: "1. strategy" → "1.1 project" → activity lines under the project
+      const tiered = g.slice(yr + 1).some((r) => /^\d+\.\d+\.?\s+\S/.test(b2s(r[cP])));
       for (let r = yr + 1; r < g.length; r++) {
         const row = g[r].map(b2s);
         if (!row.some(Boolean)) continue;
         if (/^(subtotal|grand total)/i.test(row[0]) || /^(subtotal|grand total)/i.test(row[cP])) { cur = null; continue; }
         const om = row[0].match(/Outcome\s*(\d)/i); if (om) oc = +om[1];
         if (!row[cP] && !row[cX]) continue;
+        if (row[cI]) lastInd = row[cI];
+        if (tiered) {
+          const t = row[cP].split("\n")[0].trim();
+          if (/^\d+\.\s+\S/.test(t) && !/^\d+\.\d/.test(t)) { strat = t.replace(/^\d+\.\s+/, ""); cur = null; continue; }   // a strategy: the objective of the projects under it
+          if (/^\d+\.\d+\.?\s+\S/.test(t)) {
+            const nm = t.replace(/^\d+\.\d+\.?\s+/, ""), label = ppaByText(nm);
+            cur = { key: "T" + r, e: [oc, row[cI] || lastInd, label, label, strat, "SIP", [], cSrc >= 0 ? row[cSrc] : ""] };
+            res.fin.push(cur.e);
+          } else if (!cur) continue;   // activities with no project above them
+          cur.e[6].push([row[cX] || t, cPI >= 0 ? row[cPI] : "", [0, 1, 2, 3].map((j) => vp(g[r][cPh + j])), [0, 1, 2, 3].map((j) => v(g[r][cFi + j]))]);
+          continue;
+        }
         const key = row[cI] + "§" + row[cP];
         if (!cur || cur.key !== key) {
           const lines = row[cP].split("\n").map((x) => x.trim()).filter(Boolean);

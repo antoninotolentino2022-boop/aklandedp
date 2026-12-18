@@ -93,6 +93,11 @@ function swotSize() {
   if (tot) L = num(tot[1]);
   else if (tr.length > 1 && tr.every((r) => /kinder|grade|^g\s*\d|^k\b|elementary|junior|senior/i.test(r[0]))) L = tr.reduce((a, r) => a + num(r[1]), 0);   // rows by grade: add them up
   else if (tr.length) L = Math.max(...tr.slice(0, 1).map((r) => num(r[1])));
+  if ((!T || !L) && typeof struct === "function" && state.targets) {   // no personnel or enrolment table (a Book 2 upload): the counts written beside the Dashboard targets
+    const cnt = (re) => Math.max(0, ...struct().filter((i) => re.test(i.title || "") && state.targets[i.id]).flatMap((i) => (state.targets[i.id].t || []).map((v) => num(String(v || "").split("|").length > 1 ? String(v).split("|")[0] : ""))));
+    if (!T) T = cnt(/teacher/i);
+    if (!L) L = cnt(/learners? (with|in school)|school-age|enrol/i);
+  }
   if (T && L && T > L / 8) T = 0;   // more teachers than one per 8 learners: a misread figure
   if (!T && L) T = Math.max(3, Math.round(L / 30)); if (!L && T) L = T * 30;
   if (!T) T = 10; if (!L) L = 300;

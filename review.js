@@ -173,7 +173,7 @@ function reviewSheets(sheets, opt = {}) {
       const nx = g[r + 1].map(rvS);
       const bad = { S: "", W: "", O: "", T: "" };
       kinds.forEach((k, c) => { if (!k) return; for (const x of stm(nx[c])) {
-        const ok = k === "S" ? /(that|which)\s+led\s+to/i.test(x) && MEAS.test(x) : k === "W" ? /(that|which)\s+result(ed|s)\s+(to|in)/i.test(x) && MEAS.test(x) : /^\s*if\b[\s\S]*\bthen\b/i.test(x);
+        const ok = k === "S" ? /(that|which)\s*led\s+to/i.test(x) && MEAS.test(x) : k === "W" ? /(that|which)\s*result(ed|s)\s+(to|in)/i.test(x) && MEAS.test(x) : /^\s*if\b[\s\S]*\bthen\b/i.test(x);
         if (!ok) { bad[k] = x; break; } } });
       if (bad.S || bad.W) addA("R08", { ind, kinds: [bad.S && "strengths", bad.W && "weaknesses"].filter(Boolean), text: rvShort(bad.S || bad.W, 100) }, "SWOT Matrix");
       if (bad.O || bad.T) addA("R09", { ind, kinds: [bad.O && "opportunities", bad.T && "threats"].filter(Boolean), text: rvShort(bad.O || bad.T, 100) }, "SWOT Matrix");

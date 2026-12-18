@@ -425,7 +425,9 @@ async function buildSipXlsx(D, IMG) {
     [4, p.status, { fill: XACT[p.status.split(" ")[0]] || null }], [5, p.outcome || "—", { align: CWRAP }], [6, p.lead, null], [7, p.desc, null], [8, linked(p.code), { size: 9 }]]));
   xPrint(ws, FOOT, true, `${hr}:${hr}`);
 
-  return new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  const blob = new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  blob.wb = wb;   // for the Book 2 PDF
+  return blob;
 }
 
 // =====================================================================================================

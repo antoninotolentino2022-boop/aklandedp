@@ -520,10 +520,19 @@ function viewProjects(m) {
 }
 
 // ---------------------------------------------------------------- Narrative
+// a project name, not a sentence the SIP reader took for one ("The school has organized", "committed designated guidance advocate")
+function isPPAName(n) {
+  const t = String(n || "").trim(), w = t.split(/\s+/);
+  if (!t || /^[a-z]/.test(t) && !/^(i|e)[A-Z]/.test(t)) return false;
+  if (/^\d+[.)]?$/.test(t) || /^(SO|IO|GO|EO|TO)\s*\d+(\.\d+)*\s*[:.\-–]/i.test(t)) return false;   // a bare number, or an objective line ("SO 4.2: Achieved …")
+  if (/^(the|a|an|our|we|it|this|there|school has|learners|teachers)\b/i.test(t) && !/^the\s+[A-Z]{2,}/.test(t)) return false;
+  if (/\b(has|have|is|are|was|were|had|implemented|organized|conducted)\b/i.test(t) && !/^(project|program|oplan|brigada|school-based|sbfp|gulayan)\b/i.test(t)) return false;
+  return w.length <= 14 && !/[,;]\s*(and|or)?\s*$/.test(t);
+}
 function pickPPA(role) {
   const re = ROLE_WORDS[role];
   const txt = (p) => `${p.name} ${p.acr} ${p.desc}`;
-  const hit = re && state.ppas.find((p) => re.test(txt(p)));
+  const hit = re && (state.ppas.find((p) => isPPAName(p.name) && re.test(txt(p))) || state.ppas.find((p) => re.test(txt(p))));
   return hit ? hit.code : "";
 }
 function narrGroups() {
@@ -814,15 +823,20 @@ function download(blob, name) {
   const a = h("a", { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
 }
-const fileNames = () => { const s = (state.school.short || "School").replace(/[^\p{L}\p{N} ._-]/gu, ""); return [`${s} - DEDP SIP 2026-2028.docx`, `${s} - DEDP SIP 2026-2028.xlsx`, `${s} - SWOT Matrix 2026-2028.xlsx`]; };
+const fileNames = () => { const pdfName = typeof book2PdfName === "function" ? book2PdfName() : "Book 2.pdf"; const s = (state.school.short || "School").replace(/[^\p{L}\p{N} ._-]/gu, ""); return [`${s} - DEDP SIP 2026-2028.docx`, `${s} - DEDP SIP 2026-2028.xlsx`, `${s} - SWOT Matrix 2026-2028.xlsx`, pdfName]; };
 async function generate(which) {
   const st = $("#gen-status"); st.textContent = "Building… please wait.";
   try {
-    const D = toD(); const IMG = await collectImages(); const [n1, n2, n3] = fileNames();
+    const D = toD(); const IMG = await collectImages(); const [n1, n2, n3, n4] = fileNames();
     const out = {};
     if (which === "all" || which === "docx") out[n1] = await buildDocx(D, IMG);
     if (which === "all" || which === "xlsx") out[n2] = await buildSipXlsx(D, IMG);
     if (which === "all" || which === "swot") out[n3] = await buildSwotXlsx(D, IMG);
+    if ((which === "all" || which === "pdf") && typeof buildBook2Pdf === "function") {   // Book 2 PDF, drawn from the Excel SIP workbook
+      st.textContent = "Making the Book 2 PDF… please wait.";
+      const xb = out[n2] || await buildSipXlsx(D, IMG);
+      try { out[n4] = await buildBook2Pdf(D, IMG, xb.wb); } catch (e) { console.error(e); if (which === "pdf") throw e; st.textContent = "The PDF could not be made (" + e.message + "); the other files are ready."; }
+    }
     if (which === "all") {
       const z = new JSZip(); for (const [n, b] of Object.entries(out)) z.file(n, b);
       download(await z.generateAsync({ type: "blob" }), `${(state.school.short || "School").replace(/[^\p{L}\p{N} ._-]/gu, "")} - DEDP SIP files.zip`);
@@ -847,12 +861,13 @@ function viewGen(m) {
   { const rc = typeof reviewCard === "function" && reviewCard(); if (rc) m.append(rc); const fc = typeof fixesCard === "function" && fixesCard(); if (fc) m.append(fc); }
   ensureTargets();
   const cnt = { SIP: 0, NEW: 0, NA: 0 }; struct().forEach((i) => cnt[state.targets[i.id].src]++);
-  m.append(h("h2", {}, "Generate the three files"),
+  m.append(h("h2", {}, "Generate the Book 2 files"),
     h("div", { class: "card" }, h("p", {}, `${struct().length} indicators: ${cnt.SIP} from the SIP, ${cnt.NEW} new, ${cnt.NA} not applicable. ${state.ppas.length} projects. ${state.fin.length} financial-plan blocks.`),
       msgs.length ? h("ul", { class: "checks" }, ...msgs.map(([k, t]) => h("li", { class: k }, t))) : h("p", { class: "ok" }, "All checks passed.")),
     h("div", { class: "card" },
       h("div", { class: "row" },
-        h("button", { onclick: () => generate("all") }, "Download all three (zip)"),
+        h("button", { onclick: () => generate("all") }, "Download all (zip: Word, Excel, SWOT Matrix, PDF)"),
+        h("button", { class: "ghost", onclick: () => generate("pdf") }, "Book 2 PDF"),
         h("button", { class: "ghost", onclick: () => generate("docx") }, "Word SIP"),
         h("button", { class: "ghost", onclick: () => generate("xlsx") }, "Excel SIP workbook"),
         h("button", { class: "ghost", onclick: () => generate("swot") }, "SWOT Matrix")),
@@ -864,7 +879,7 @@ function viewGen(m) {
 function viewHelp(m) {
   m.innerHTML = `<h2>Help</h2><div class="card">
   <h3>What this app does</h3><p>It makes a school's DEDP-aligned School Improvement Plan 2026–2028 for the Schools Division of Aklan:</p><ul>
-  <li><b>Book 2</b> – the three files for the REDP midterm review: the Word SIP, the Excel SIP workbook and the SWOT Matrix.</li>
+  <li><b>Book 2</b> – the files for the REDP midterm review: the Word SIP, the Excel SIP workbook, the SWOT Matrix and the <b>Book 2 PDF</b> (all six parts – Dashboard, Stock Taking, SWOT Analysis, Challenges, Strategic Interventions, Financial Plan), named for submission: <i>Elementary_Name of School.pdf</i>, <i>Integrated School_Name of School.pdf</i> or <i>Secondary_Name of School.pdf</i>.</li>
   <li><b>Book 3</b> – the full School Improvement Plan in the Division's Book 3 format (A4, Bookman Old Style 11), made after Book 2 is submitted.</li></ul>
   <h3>Signing in</h3><p>Sign in with your School ID and the password given by the Division Office or the District. Your work is then saved to your school's account, so you can continue on any computer and the Division can see your progress. <i>Use without an account</i> keeps the work on this computer only.</p>
   <h3>Make the files (main page)</h3><ol>

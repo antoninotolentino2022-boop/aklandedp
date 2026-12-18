@@ -83,6 +83,17 @@ function completeBook2(D) {
   const unbracket = (x) => cbClean(x).replace(/^\(\s*/, "").replace(/\)\s*$/, "");
   for (const p of D.ppas || []) if (/^\(/.test(cbClean(p.name))) p.name = unbracket(p.name);   // a name typed all in brackets
   for (const e of D.fin || []) if (e[3] && /^\(/.test(cbClean(e[3]))) e[3] = unbracket(e[3]);
+  // financial-plan blocks named by an objective line ("SO 4.2: Achieved …") or a bare number belong to the project block above them
+  {
+    const objLike = (t) => /^\d+[.)]?$/.test(cbClean(t)) || /^(SO|IO|GO|EO|TO)\s*\d+(\.\d+)*\s*[:.\-–]/i.test(cbClean(t));
+    const nameOf = (e) => e[3] || ((D.ppas || []).find((p) => p.code === e[2]) || {}).name || "";
+    const keep = [];
+    for (const e of D.fin || []) {
+      const host = objLike(nameOf(e)) ? [...keep].reverse().find((h) => h[0] === e[0] && !objLike(nameOf(h))) : null;
+      if (host) host[6].push(...(e[6] || []).map((o) => [o[0] || cbClean(nameOf(e)), ...o.slice(1)])); else keep.push(e);
+    }
+    D.fin = keep;
+  }
   const PPA = Object.fromEntries((D.ppas || []).map((p) => [p.code, p]));
   const pname = (c) => (PPA[c] ? PPA[c].name : "");
   const ocOf = (o) => (+o >= 1 && +o <= 5 ? +o : 3);
@@ -98,12 +109,37 @@ function completeBook2(D) {
   const roleHit = (role, p) => !!(role && typeof ROLE_WORDS !== "undefined" && ROLE_WORDS[role] && ROLE_WORDS[role].test(ppaText(p)));
   // the best PPA for an indicator: funded first, then the indicator's role, then its outcome
   const bestPPA = (it) => {
-    const oc = ocOf(it.outcome), role = roleOf(it), all = D.ppas || [];
+    const oc = ocOf(it.outcome), role = roleOf(it), every = D.ppas || [];
+    const ok = typeof isPPAName === "function" ? every.filter((p) => isPPAName(p.name)) : every, all = ok.length ? ok : every;
     const pick = (f) => all.find(f);
     return (pick((p) => funded.has(p.code) && roleHit(role, p)) || pick((p) => roleHit(role, p)) ||
       pick((p) => funded.has(p.code) && ocOf(p.outcome) === oc) || pick((p) => ocOf(p.outcome) === oc) ||
       pick((p) => funded.has(p.code)) || all[0] || {}).code || "";
   };
+
+  // ---- 0a. Placeholder challenge rows copied from a school's template ("NA – the school offers …", stock-taking text
+  // in the challenge column, a bare "12. n.") are dropped; an indicator left with none gets the standard content below
+  const junk = (x) => { const t = cbClean(x).replace(/^\d+[.)]\s*/, ""); return !t || t.replace(/[^a-z]/gi, "").length <= 2 || /^(NA|N\/A)\b/i.test(t) || /^existing sip attributed/i.test(t); };
+  const sameTitle = (a, b) => cbClean(a).toLowerCase().replace(/[^a-z]/g, "") === cbClean(b).toLowerCase().replace(/[^a-z]/g, "");
+  for (const it of live) {
+    const c = it.chal; if (!c || !Array.isArray(c.imm)) continue;
+    const keep = c.imm.map((im, k) => { const st = (it.strat || [])[k] || ["", ""]; return !junk(im) && !(junk(st[0]) && junk(st[1])); });
+    if (keep.every(Boolean) && !sameTitle(c.key, it.title) && !/^existing sip/i.test(cbClean(c.key))) continue;
+    const imm = c.imm.filter((x, k) => keep[k]), strat = (it.strat || []).filter((x, k) => keep[k]);
+    if (!imm.length || sameTitle(c.key, it.title) || /^existing sip/i.test(cbClean(c.key))) { delete it.chal; it.strat = []; }
+    else { c.imm = imm; it.strat = strat; }
+  }
+  // placeholder stock-taking rows ("No Existing PPAs from SIP") are not PAPs
+  for (const it of live) if (Array.isArray(it.stock)) it.stock = it.stock.filter((r) => !/^(no existing|none|n\/?a\b|not applicable)/i.test(cbClean(r[1]).replace(/^\d+[.)]\s*/, "")));   // [action, PAP, reason]
+  // challenges written as needs ("… must …", "… need to …") become problem statements ("… cannot yet …")
+  const asProblem = (x) => String(x || "").replace(/\b(must|should|needs? to|ha(?:s|ve) to)\s+(?=\w)/i, "cannot yet ");
+  const NEEDW = /\b(must|should|needs? to|ha(?:s|ve) to)\b/i;
+  for (const it of live) if (it.chal) {
+    if (NEEDW.test(it.chal.key || "")) it.chal.key = asProblem(it.chal.key);
+    if (Array.isArray(it.chal.imm)) it.chal.imm = it.chal.imm.map((x) => (NEEDW.test(x || "") ? asProblem(x) : x));
+  }
+  // a KPI SWOT that only says the indicator does not apply ("NA – …") is replaced by the standard SWOT below
+  for (const it of live) if (it.swot && ["S", "W"].some((k) => /^(NA|N\/A)\b/i.test(cbClean(it.swot[k] || "").replace(/^\d+[.)]\s*/, "")))) delete it.swot;
 
   // ---- 0. The six parts are never empty: an indicator with no stock taking, SWOT, challenges or strategies gets its starter text
   D.filled = [];
@@ -127,7 +163,7 @@ function completeBook2(D) {
   for (const it of live) {
     if (!it.strat || !it.strat.length) continue;
     for (const s of it.strat) {
-      if (!s[2] || !PPA[s[2]]) s[2] = bestPPA(it);
+      if (!s[2] || !PPA[s[2]] || (typeof isPPAName === "function" && !isPPAName(PPA[s[2]].name))) { const b = bestPPA(it); if (b) s[2] = b; }
       const d = cbClean(s[0]);
       if (d && d.split(/\s+/).length <= 2) s[0] = `${cbStop(d)} so that the ${cbLow(String(it.title || "").replace(/\s*:\s*$/, ""))} reaches its 2028 target`;
       const v = cbClean(s[1]);
@@ -177,9 +213,12 @@ function completeBook2(D) {
   const D_org = {};
   for (const k of ["S", "W", "O", "T"]) {
     const own = [];
-    const clean = (x) => (x.match(/\bif\b/gi) || []).length <= 1 && !/…|\.\.|\bthen\s*[.,]?\s*$/i.test(x) && x.split(/\s+/).length <= 45 &&
+    const clean = (x) => (x.match(/\bif\b/gi) || []).length <= 1 && !/\s\d{1,2}\.\s+\S/.test(x) && !/^(NA|N\/A)\b/i.test(x) &&   // not two items run together ("… by 2028 2. 10% of …") !/…|\.\.|\bthen\s*[.,]?\s*$/i.test(x) && x.split(/\s+/).length <= 45 &&
       !/\b(communit|disadva|uncooper|educatio|proficienc|ative|ntaged)\s/i.test(x) && !/\b[a-z]{4,}\s(y|n|ntaged|ative|n\b)\b/.test(x);   // no text broken by the PDF
-    for (const cell of org[k] || []) for (const x of cbStatements(cell)) if (cbGood(k, x) && clean(x)) own.push(k === "O" || k === "T" ? cbFixOT(x, k) : cbGrammar(x).replace(/[.\s]*$/, "."));
+    for (const cell of org[k] || []) for (const x of cbStatements(cell)) if (cbGood(k, x) && clean(x)) {
+      const y = k === "O" || k === "T" ? cbFixOT(x, k) : cbGrammar(x).replace(/[.\s]*$/, ".");
+      if (clean(y) && !/…/.test(y) && !/\bthen\W*$/i.test(y) && !/\b[a-z]+\s(ians|tion|ment|ness)\b/.test(y)) own.push(y);   // complete after the fix, no word split in two
+    }
     const seen = new Set(own.map((x) => x.toLowerCase().slice(0, 50)));
     const want = 5, list = [...own];
     for (const x0 of kpiPool(k)) { if (list.length >= Math.max(want, own.length)) break; const x = cbGrammar(x0), key = x.toLowerCase().slice(0, 50); if (!seen.has(key)) { seen.add(key); list.push(x); } }
@@ -240,6 +279,36 @@ function completeBook2(D) {
   // keep the outcome order of the Division template
   D.fin.sort((a, b) => [1, 2, 4, 5, 3].indexOf(a[0]) - [1, 2, 4, 5, 3].indexOf(b[0]));
 
+  // the PPA Directory lists real projects: sentence-like entries are kept only if a strategy or the financial plan uses them
+  if (typeof isPPAName === "function") {
+    const used = new Set([...(D.fin || []).map((e) => e[2]), ...live.flatMap((i) => (i.strat || []).flatMap((s) => [s[2], ...(s[3] || [])]))]);
+    D.ppas = (D.ppas || []).filter((p) => isPPAName(p.name) || used.has(p.code));
+  }
+
+  // ---- 7. Dashboard targets: every year 2026–2028 has a target; a revised target states a reason
+  const blank = (q) => !q || !String(q[1] == null ? "" : q[1]).trim() || /^NDA$/i.test(String(q[1]).trim());
+  for (const it of live) {
+    const d = it.dash; if (!d || !Array.isArray(d.rev)) continue;
+    d.why = d.why || ["", "", ""];
+    if (d.rev.every(blank)) {
+      const b = String(d.base || "").trim();
+      if (b && !/^(NDA|NA)$/i.test(b)) d.rev.forEach((q, k) => { d.rev[k] = ["", b]; d.why[k] = d.why[k] || "Blank in the school's Book 2; set at the SY 2025–2026 level – confirm with the Planning Team."; });
+    } else d.rev.forEach((q, k) => {
+      if (!blank(q)) return;
+      const j = [k - 1, k + 1, k - 2, k + 2].find((x) => x >= 0 && x < 3 && !blank(d.rev[x]));
+      d.rev[k] = [...d.rev[j]]; d.why[k] = d.why[k] || `Blank in the school's Book 2; set equal to the FY ${2026 + j} target – confirm with the Planning Team.`;
+    });
+    // a % with no count: the count written for another year of the same row
+    const cnt = d.rev.map((q) => q && q[0]).find((x) => x !== "" && x != null);
+    d.rev.forEach((q) => { if (q && !q[0] && /%/.test(String(q[1] || "")) && cnt != null) q[0] = cnt; });
+    const val = (q) => String(q && q[1] != null ? q[1] : "").replace(/\s/g, "").toLowerCase();
+    (d.orig || []).forEach((o, k) => {
+      if (d.why[k] || !o || /^(nda|na|)$/.test(val(o)) || blank(d.rev[k])) return;
+      const isN = (x) => /^-?[\d.,]+%?$/.test(x), a = parseFloat(val(o)), b = parseFloat(val(d.rev[k]));
+      if (isN(val(o)) && isN(val(d.rev[k])) ? Math.abs(a - b) > 0.01 : val(o) !== val(d.rev[k])) d.why[k] = "Revised by the School Planning Team based on the school's SY 2025–2026 data.";
+    });
+  }
+
   // ---- 6. Dashboard: the number of teachers, learners or schools beside each % target (pilot SIP format)
   const perLevel = (lev, what) => {
     if (!lev) return 0;
@@ -258,7 +327,7 @@ function completeBook2(D) {
     let base = 0;
     if (/^percentage of (public )?schools\b/.test(t)) base = 1;
     else if (/teacher|personnel/.test(t)) base = perLevel(it.level, "T") || (state.levels !== "K6" && it.level && !/^all/i.test(it.level) ? 0 : ctx.T);
-    else if (/learner|school-age|pupil|children|enrol/.test(t)) base = state.levels !== "K6" && it.level && !/^all/i.test(it.level) ? perLevel(it.level, "L") : ctx.L;
+    else if (/learner|student|school-age|pupil|children|enrol|graduate|passer|examinee/.test(t)) base = state.levels !== "K6" && it.level && !/^all/i.test(it.level) ? perLevel(it.level, "L") : ctx.L;
     const cases = /incident|case|cases|report/.test(t);
     // money indicators: the amount the percentage applies to
     const money = /mooe/.test(t) ? D.aip_total && D.aip_total.mooe : /\bsef\b|special education fund/.test(t) ? D.aip_total && D.aip_total.sef : 0;
@@ -270,6 +339,7 @@ function completeBook2(D) {
       if (cases) { q[0] = pct >= 100 ? "All" : "Reported cases"; continue; }
       if (/decreas|increas|reduc|change|growth/.test(t)) { q[0] = "vs. SY 2025–2026"; continue; }   // a rate of change, not a share of people
       if (/mooe|\bsef\b|special education fund|budget|fund/.test(t)) { if (money > 0 && !isNaN(pct)) q[0] = peso((pct / 100) * money); else if (/share/.test(t) || !isNaN(pct)) q[0] = "Total budget"; continue; }
+      if (/facilit|classroom|building|\broom/.test(t)) { q[0] = "School facilities"; continue; }
       if (base && !isNaN(pct)) q[0] = String(Math.round((pct / 100) * base));
     }
   }

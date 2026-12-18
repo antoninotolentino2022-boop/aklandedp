@@ -153,7 +153,27 @@ function parasOf(items, right) {
 }
 
 // one page: tables from the borders, the rest is body text
+// pdf.js joins text that sits on one line with a small gap, so text from two cells side by side can come as one piece:
+// cut such a piece where a cell border runs through it (at the nearest space, by character width)
+function splitAtBorders(items, V) {
+  const out = [];
+  for (const it of items) {
+    const n = it.s.length, cut = n > 1 && it.w > 8 && V.filter((v) => v.x > it.x + 3 && v.x < it.x + it.w - 3 && v.y0 <= it.y + 1 && v.y1 >= it.y + it.h * 0.6).map((v) => v.x).sort((a, b) => a - b).filter((x, i, a) => !i || x - a[i - 1] > 3);   // one cut per border (each cell draws its own edge)
+    if (!cut || !cut.length) { out.push(it); continue; }
+    const cw = it.w / n; let from = 0, x = it.x;
+    for (const bx of cut) {
+      let k = Math.round((bx - it.x) / cw); if (k <= from + 1 || k >= n) continue;
+      const sp = it.s.lastIndexOf(" ", k), sp2 = it.s.indexOf(" ", k);   // a cell's text ends at a word; pick the space closest to the border
+      if (sp > from && (sp2 < 0 || k - sp <= sp2 - k)) k = sp; else if (sp2 > 0 && sp2 - k <= 4) k = sp2;
+      const s = it.s.slice(from, k); if (s.trim()) out.push({ ...it, s, x, w: s.length * cw });
+      from = k; x = Math.max(bx + 0.5, it.x + k * cw);
+    }
+    const s = it.s.slice(from); if (s.trim()) out.push({ ...it, s: s.trimStart(), x, w: it.x + it.w - x });
+  }
+  return out;
+}
 function pageTables(items, H, V) {
+  items = splitAtBorders(items, V);
   const ys = uniq(H.map((h) => h.y), 1.6).sort((a, b) => b - a);   // top to bottom
   const tables = []; let cur = null;
   const hasH = (y, x) => H.some((h) => Math.abs(h.y - y) < 1.6 && h.x0 - 1.5 <= x && x <= h.x1 + 1.5);
