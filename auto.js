@@ -551,6 +551,15 @@ async function themeFromSealQuiet() {
 }
 
 // ---------------------------------------------------------------- the page
+let QMODE = "make"; // what the school has: make (old SIP) | refine (own Book 2) | book3 (own Book 2, Book 3 only)
+function modeCard(redraw) {
+  const opt = (k, t, d) => h("button", { class: "mode" + (QMODE === k ? " on" : ""), onclick: () => { QMODE = k; redraw(); } }, h("b", {}, t), h("span", {}, d));
+  return h("div", { class: "card modes" }, h("h3", {}, "What do you have?"),
+    h("div", { class: "row" },
+      opt("make", "My old SIP 2023–2028", "Make my Book 2 from the old SIP and AIP"),
+      opt("refine", "I already made a Book 2", "Upload it to refine, correct and complete it"),
+      opt("book3", "I already made a Book 2", "Upload it to create my Book 3 only")));
+}
 function viewQuick(m) {
   { const rc = typeof reviewCard === "function" && reviewCard(); if (rc) m.append(rc); const fc = typeof fixesCard === "function" && fixesCard(); if (fc) m.append(fc); }
   const fileIn = h("input", { type: "file", multiple: true, hidden: true, onchange: (e) => addFiles(e.target.files) });
@@ -560,9 +569,12 @@ function viewQuick(m) {
   const drop = h("div", { class: "drop", onclick: () => fileIn.click(),
     ondragover: (e) => { e.preventDefault(); drop.classList.add("over"); }, ondragleave: () => drop.classList.remove("over"),
     ondrop: (e) => { e.preventDefault(); drop.classList.remove("over"); addFiles(e.dataTransfer.files); } },
-    h("b", {}, "Drop the school's files here, or click to choose"),
-    h("div", { class: "muted" }, "SIP 2023–2028 (any Word file or PDF) • AIP or financial plan (any Excel file) • optional: school logo (picture)"),
-    h("div", { class: "muted" }, "Already have your Book 2? Upload its Excel SIP workbook (and the Word SIP for the seal and photos) – the app takes everything from it for Book 3."));
+    h("b", {}, QMODE === "make" ? "Drop the school's files here, or click to choose" : "Drop your Book 2 here, or click to choose"),
+    QMODE === "make"
+      ? h("div", { class: "muted" }, "SIP 2023–2028 (any Word file or PDF) • AIP or financial plan (any Excel file) • optional: school logo (picture)")
+      : h("div", { class: "muted" }, "Your Book 2 Excel SIP workbook (best) • the Book 2 Word SIP for the seal and photos • or the Book 2 PDF • optional: school logo (picture)"),
+    QMODE === "refine" ? h("div", { class: "muted" }, "The app reads it, fixes what it can to the Division format (SWOT, challenges, targets, financial plan) and lists what you must still complete. Targets from the Division are not changed.") : "",
+    QMODE === "book3" ? h("div", { class: "muted" }, "The app takes everything from your Book 2 for Book 3. Use the Excel workbook; a PDF alone is not enough for Book 3.") : "");
   const logEl = h("p", { class: "muted" });
   const repEl = h("div", {});
   const showReport = (rep) => {
@@ -576,7 +588,8 @@ function viewQuick(m) {
   const analyze = async () => {
     if (!UPLOADS.length) { toast("Upload the SIP first.", true); return; }
     repEl.innerHTML = ""; btnA.disabled = true;
-    try { REPORT = await analyzeUploads(UPLOADS, (t) => (logEl.textContent = t)); logEl.textContent = "Done."; showReport(REPORT); btnC.disabled = false; const nb = book3Card(); b3el.replaceWith(nb); b3el = nb; }
+    try { REPORT = await analyzeUploads(UPLOADS, (t) => (logEl.textContent = t)); logEl.textContent = "Done."; showReport(REPORT); btnC.disabled = false; const nb = book3Card(); b3el.replaceWith(nb); b3el = nb;
+      if (QMODE === "book3") { if (state.fromBook2) setTimeout(() => nb.scrollIntoView({ behavior: "smooth", block: "center" }), 150); else toast("No Book 2 Excel workbook was found in the files. Upload your Book 2 Excel SIP workbook to create Book 3.", true); } }
     catch (e) { console.error(e); logEl.textContent = "Could not read the files: " + e.message; }
     btnA.disabled = false;
   };
@@ -585,11 +598,12 @@ function viewQuick(m) {
   const btnC = h("button", { class: "big", disabled: !state.school.name && !REPORT, onclick: () => generate("all") }, "Create the files");
   m.append(
     h("h2", {}, "Make the DEDP SIP files: upload, read, create, submit, Book 3"),
+    modeCard(() => go("quick")),
     h("div", { class: "card step" }, h("div", { class: "num" }, "1"), h("div", {}, h("h3", {}, "Upload"), drop, fileIn, list)),
     h("div", { class: "card step" }, h("div", { class: "num" }, "2"), h("div", {}, h("h3", {}, "Read and analyze"),
       h("p", { class: "muted" }, "The app reads the SIP's KPI tables, projects, planning team, SWOT, pictures and the financial plan or AIP, and writes the plan. Nothing is sent anywhere."),
       btnA, logEl, repEl)),
-    h("div", { class: "card step" }, h("div", { class: "num" }, "3"), h("div", {}, h("h3", {}, "Create"),
+    h("div", { class: "card step" }, h("div", { class: "num" }, "3"), h("div", {}, h("h3", {}, QMODE === "refine" ? "Create the refined Book 2" : "Create"),
       h("p", { class: "muted" }, "Downloads the Word SIP, the Excel SIP workbook and the SWOT Matrix (in one zip)."),
       h("div", { class: "row" }, btnC,
         h("button", { class: "ghost", onclick: () => generate("docx") }, "Word only"), h("button", { class: "ghost", onclick: () => generate("xlsx") }, "Excel only"), h("button", { class: "ghost", onclick: () => generate("swot") }, "SWOT only")),
