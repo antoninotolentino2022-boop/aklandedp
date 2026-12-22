@@ -842,8 +842,9 @@ async function generate(which) {
       download(await z.generateAsync({ type: "blob" }), `${(state.school.short || "School").replace(/[^\p{L}\p{N} ._-]/gu, "")} - DEDP SIP files.zip`);
     } else for (const [n, b] of Object.entries(out)) download(b, n);
     window.__lastOutputs = out;
-    if (which === "all") { state.made = new Date().toISOString(); state.madeBy = (typeof CLOUD !== "undefined" && CLOUD.user) ? (CLOUD.user.name || CLOUD.user.username) : ""; save(); }
-    st.textContent = "Done. Check your Downloads folder.";
+    if (which === "all") { state.made = new Date().toISOString(); state.madeBy = (typeof CLOUD !== "undefined" && CLOUD.user) ? (CLOUD.user.name || CLOUD.user.username) : ""; if (typeof QMODE !== "undefined" && QMODE === "refine") state.refined = state.made; save(); }
+    st.textContent = (which === "all" && typeof QMODE !== "undefined" && QMODE === "refine") ? "Done. Your corrected Book 2 is in your Downloads folder. Book 3 below is now made from it." : "Done. Check your Downloads folder.";
+    { const old = document.querySelector("#b3-status"); const oc = old && old.closest(".card"); if (oc && typeof book3Card === "function") oc.replaceWith(book3Card()); }
   } catch (e) { console.error(e); st.textContent = "Something went wrong: " + e.message; }
 }
 // SIP Book 3 (Division format), made from the same data after Book 2 is submitted

@@ -633,12 +633,12 @@ function submitCard() {
 // Step 5: SIP Book 3, after Book 2 is submitted to the Division Office
 function book3Card() {
   const admin = typeof CLOUD !== "undefined" && cloudOn() && CLOUD.user.role === "admin";
-  const ready = !!state.submitted || !!state.fromBook2 || admin;
+  const ready = !!state.submitted || !!state.fromBook2 || !!state.refined || admin;
   const yrs = h("input", { value: state.school.book3_years || "2026–2028", style: "width:120px", onchange: (e) => { state.school.book3_years = e.target.value.trim() || "2026–2028"; save(); } });
   return h("div", { class: "card step" + (ready ? "" : " off") }, h("div", { class: "num" }, "5"), h("div", {}, h("h3", {}, "SIP Book 3"),
     h("p", { class: "muted" }, "The full School Improvement Plan in the Division's Book 3 format (A4, Bookman Old Style 11): cover, acknowledgement, table of contents, DepEd VMV, executive summary, school's current situation, improvement plan, financial plan, SMEA, risk management plan and appendices – written from the same data as Book 2."),
-    ready ? "" : h("p", { class: "warn" }, "Available after Book 2 is submitted to the Division Office (step 4). Already have your Book 2? Upload its Excel SIP workbook in step 1, click Read and analyze, then come back here."),
-    state.fromBook2 ? h("p", { class: "ok" }, "Using the school's uploaded Book 2.") : "",
+    ready ? "" : h("p", { class: "warn" }, "Available after Book 2 is submitted to the Division Office (step 4). Already have your Book 2? Choose “I already made a Book 2” at the top, upload it, click Read and analyze, create the corrected Book 2 (step 3), and Book 3 opens here."),
+    state.refined ? h("p", { class: "ok" }, "Made from the corrected Book 2 you just created.") : state.fromBook2 ? h("p", { class: "ok" }, "Using the school's uploaded Book 2.") : "",
     h("div", { class: "row" }, h("label", {}, "Plan years on the cover ", yrs),
       h("button", { class: "big", disabled: !ready, onclick: () => generateBook3() }, "Create Book 3 (Word)")),
     h("p", { id: "b3-status", class: "muted" }),
