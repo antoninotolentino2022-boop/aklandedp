@@ -27,7 +27,7 @@ function cbGrammar(s) {
       (m, n, v) => `1 ${n}${v ? " " + verb[v.trim().toLowerCase()] : ""}`)
     .replace(/\b1 ([a-z]+ )?([a-z]+?)s (are|were|have)\b/gi, (m, a, b, v) => `1 ${a || ""}${b} ${verb[v.toLowerCase()]}`)
     .replace(/\b1 personnel handle\b/gi, "1 personnel handles")
-    .replace(/the school's Implementing Unit status is Implementing Unit/gi, "the school is an Implementing Unit")
+    .replace(/the school(?:'s Implementing Unit status is Implementing Unit| is an Implementing Unit), which led to funds managed directly and transparently/gi, "the school has 1 designated personnel for its financial records, which led to MOOE funds recorded and reported on time")
     .replace(/\)\s*,,/g, "),").replace(/,\s*,/g, ",").replace(/\s+,/g, ",").replace(/\.\./g, ".");
 }
 // split a cell typed as a list ("1. … 2. …", new lines) into its statements

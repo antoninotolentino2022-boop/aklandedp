@@ -66,7 +66,7 @@ const baseOf = (id) => { const it = D.ind.find((i) => i.id === id); return it &&
 const tgt28 = (it) => val(it.dash.rev[2]);
 const label = (it) => `${it.title}${it.level ? " – " + it.level : ""}`;
 const groupsOf = (items) => { const out = []; for (const i of items) { const k = `${i.no}|${i.title}|${i.outcome}`; if (out.length && out[out.length - 1].k === k) out[out.length - 1].items.push(i); else out.push({ k, no: i.no, title: i.title, outcome: i.outcome, items: [i] }); } return out; };
-const enrolNow = (() => { const t = D.trend.filter((r) => num(r[1])); const r = t.find((x) => /2025/.test(x[0])) || t[t.length - 1]; return r ? num(r[1]) : null; })();
+const enrolNow = (() => { const t = D.trend.filter((r) => num(r[1])); const r = t.find((x) => /2025/.test(x[0])) || t.filter((x) => !/target/i.test(x[2] || "")).pop(); return r && num(r[1]) >= 20 ? num(r[1]) : null; })();
 const teachers = num(S.teachers) || (D.personnel.find((p) => /teacher/i.test(p[0])) ? num(D.personnel.filter((p) => /teacher/i.test(p[0])).reduce((a, p) => a + (num(p[1]) || 0), 0)) : null);
 const T_ = teachers, L_ = enrolNow;   // from the Book 2 profile only; never estimated
 const levels = S.levels_text || (D.facts.find((f) => /level|offer|curricul/i.test(f[0])) || [])[1] || (state.levels === "K6" ? "Kindergarten to Grade 6" : state.levels === "K10" ? "Kindergarten to Grade 10" : state.levels === "SEC" ? "Junior and Senior High School" : "Kindergarten to Grade 12");
@@ -116,7 +116,7 @@ const ack = [
   P("ACKNOWLEDGEMENT", { align: AlignmentType.CENTER, bold: true, size: 28, color: SDO, after: 360 }),
   P(`This School Improvement Plan of ${S.name} is the product of the commitment and collaboration of many people who share one desire: to give every learner of the school a better chance to learn, grow and succeed.`),
   P(`The School Planning Team is grateful to ${S.sds || "the Schools Division Superintendent"}${S.sds_pos ? ", " + S.sds_pos : ", Schools Division Superintendent"}, for the leadership and direction of the ${DIVN}; to ${OUT_ ? `${S.asds}, ${S.asds_pos}` : "Luz U. Banson, EdD, CESO VI, Assistant Schools Division Superintendent"}; and to ${OUT_ ? `${S.planning}, ${S.planning_pos}` : "Dr. Mikko Jan D. Lopez, Senior Education Program Specialist for Planning and Research"}, for the guidance and technical assistance in the preparation of this plan.`),
-  P(`Our sincere thanks go to ${S.psds || "our Public Schools District Supervisor"}${S.psds_pos ? ", " + S.psds_pos : ""}${S.district ? ", " + S.district : ""}, for the support and the technical assistance given throughout the planning process.`),
+  P(`Our sincere thanks go to ${S.psds ? S.psds + (S.psds_pos ? ", " + S.psds_pos : "") : "our Public Schools District Supervisor"}${S.district ? ", " + S.district : ""}, for the support and the technical assistance given throughout the planning process.`),
   P(`We thank the teachers and non-teaching personnel of ${short} for their time, data and ideas; the officers and members of the School Governing Council and the Parent-Teacher Association; the barangay officials and the local government unit; and our partners and stakeholders who continue to support the school's programs.`),
   P("Above all, we thank the learners and their families, who remain the reason and the inspiration of this plan, and the Almighty God for the wisdom and strength to complete it."),
   P("", { after: 360 }),
@@ -227,7 +227,7 @@ function indicatorStory(g) {
   if (sw && (sw.S || sw.W || sw.O || sw.T)) {
     const runs = [];
     if (sw.S) runs.push(R("As to its strengths, "), ...swotRuns(endDot(lc(stripDot(sw.S)))), R(" "));
-    if (sw.W) runs.push(R("On the other hand, "), ...swotRuns(endDot(lc(stripDot(sw.W)))), R(" "));
+    if (sw.W) runs.push(R("On the other hand, "), ...swotRuns(endDot(lc(stripDot(sw.W).replace(/^however,\s*/i, "")))), R(" "));
     if (sw.O) runs.push(R(`The school sees an opportunity: ${endDot(lc(ifthen(stripDot(sw.O))))} `));
     if (sw.T) runs.push(R(`It also faces a threat: ${endDot(lc(ifthen(stripDot(sw.T))))}`));
     out.push(narr(runs));
@@ -358,7 +358,7 @@ for (const oc of [1, 2, 3, 4, 5].filter((o) => D.fin.some((x) => x[0] === o))) {
   frows.push(HR([C(`Subtotal – Outcome ${oc}`, sumw(fwd.slice(0, 8)), { span: 8, bold: true, fill: LBLUE, size: 15, align: AlignmentType.RIGHT }), ...sub.map((v, j) => C(peso(v), fwd[8 + j], { bold: true, fill: LBLUE, size: 14, align: AlignmentType.RIGHT })), C("", fwd[12], { fill: LBLUE })]));
 }
 frows.push(HR([C("GRAND TOTAL", sumw(fwd.slice(0, 8)), { span: 8, bold: true, fill: GOLD, size: 16, align: AlignmentType.RIGHT }), ...grand.map((v, j) => C(peso(v), fwd[8 + j], { bold: true, fill: GOLD, size: 14, align: AlignmentType.RIGHT })), C("", fwd[12], { fill: GOLD })]));
-const fin = [H1("V. Financial Plan"), P("Physical and financial targets of the school's programs, projects and activities (PPAs), by outcome. NDA = no data available.", { size: 20 }), D.fin.length ? T(fwd, frows) : P("The financial plan will be added once the school's six-year work and financial plan is encoded.", { italic: true })];
+const fin = [H1("V. Financial Plan"), P("Physical and financial targets of the school's programs, projects and activities (PPAs), by outcome. NDA = no data available.", { size: 20 }), ...(D.fin.some((e) => /estimated; confirm/i.test(e[7] || "")) ? [P("Amounts marked “estimated” are placeholders. Replace them with the amounts in the school's AIP before this plan is signed.", { size: 20, italic: true })] : []), D.fin.length ? T(fwd, frows) : P("The financial plan will be added once the school's six-year work and financial plan is encoded.", { italic: true })];
 
 // ================================================================ VI. SMEA (landscape)
 const MOV = (id) => /^o1/.test(id) ? "Training certificates; IPCRF; LAC reports" : /^o2_(1|16|17|18|19|20|21|22)/.test(id) ? "SF1; SF4; LIS reports" : /^o2_(3|33|34)/.test(id) ? "Nutritional status report; feeding reports"

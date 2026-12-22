@@ -75,7 +75,7 @@ const SWOT_RULE = {
   o5_4: ["{B} of learners passed the NC assessment", "learners ready for skilled work", "{G} of learners did not pass the NC assessment", "fewer certified graduates"],
   o5_5: ["{B} of ALS learners passed the A&E test", "out-of-school youth and adults finishing basic education", "{G} of ALS learners did not pass", "learners who must repeat the program"],
   o5_6: ["{B} of ALS learners passed the Basic Literacy Program", "adults who can read and write", "{W} adults in the barangay are not yet in the program", "illiteracy that remains in the community"],
-  l_1: ["The school's Implementing Unit status is {B}", "funds managed directly and transparently", "Only {W} personnel handle all finance work", "a heavy workload on finance tasks"],
+  l_1: ["The school has {B} designated personnel for its financial records", "MOOE funds recorded and reported on time", "Only {W} personnel handle all finance work", "a heavy workload on finance tasks"],
   l_2: ["The SEF share in the school budget is {B}", "more funds for school projects", "Only {W} SEF report was prepared in the last year", "SEF support that is not fully known"],
 };
 
@@ -83,7 +83,7 @@ const SWOT_RULE = {
 // They are placeholders for the school to check; the app lists them in the Narrative tab.
 const SWOT_TYPICAL = { o1_4: 30, o1_5: 75, o1_6: 85, o1_7: 60, o3_2: 20, o4_9: 70, o4_10: 70, o2_3: 100, o2_4: 100, o2_5: 100, o2_25: 100, o2_32: 95, o5_4: 80, o5_5: 60, o5_6: 70 };
 const SWOT_TEXT = { o2_6: "Functional", o2_7: "Functional", o2_9: "Functional", o2_10: "Functional", o2_13: "Functional", o2_14: "Functional", o2_15: "Available",
-  o2_29: "Very Satisfactory", o3_3: "Level 2", o3_4: "Very Satisfactory", o3_5: "Very Satisfactory", l_1: "Implementing Unit", l_2: "5%" };
+  o2_29: "Very Satisfactory", o3_3: "Level 2", o3_4: "Very Satisfactory", o3_5: "Very Satisfactory", l_1: "1", l_2: "5%" };
 function swotSize() {
   const num = (x) => parseFloat(String(x || "").replace(/[^0-9.]/g, "")) || 0;
   let T = num(state.school.teachers) || num((state.personnel || []).reduce((a, r) => a + num(r[1]), 0));

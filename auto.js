@@ -114,13 +114,14 @@ function aipFromTemplate(grid) {
   if (C.mooe < 0 && C.oth < 0) return null;
   const n = (v) => { const x = Number(String(v ?? "").replace(/[₱,\s]/g, "")); return isFinite(x) && x > 0 && x < 1e9 ? x : 0; };
   const out = [];
-  let proj = "", pOut = "", pPI = "", last = null, section = "";
+  let proj = "", pOut = "", pPI = "", last = null, section = "", total = false;
   for (let r = hr + 1; r < grid.length; r++) {
     const x = grid[r].map(T);
     if (!x.some(Boolean)) continue;
-    const lead = x.slice(0, 6).join(" ");
+    const lead = x.slice(0, 6).join(" ").trim();   // the TOTAL row often starts with empty cells
     if (/prepared by|reviewed by|approved by|noted by|recommending/i.test(lead)) break;
-    if (/^(grand )?total\b/i.test(lead) || /^(sub)?total\b/i.test(x[C.proj] || "")) continue;
+    if (/^(grand )?total\b/i.test(lead) || x.some((c, j) => (C.mooe < 0 || j < C.mooe) && /^(grand |sub[- ]?)?total:?$/i.test(c)) || /^(sub)?total\b/i.test(x[C.proj] || "")) { total = true; continue; }
+    if (total && !x[C.proj] && (C.act < 0 || !x[C.act]) && (C.pi < 0 || !x[C.pi])) continue;   // check figures typed under the TOTAL row
     if (r <= hr + 3 && x.some((c) => /^(q[1-4]|jan\.?|october|target|amount|total physical|mooe|sef|siif)$/i.test(c)) && !x[C.proj]) continue;   // the header rows under the main header
     const m = C.mooe >= 0 ? n(x[C.mooe]) : 0, s = C.sef >= 0 ? n(x[C.sef]) : 0, o = C.oth >= 0 ? n(x[C.oth]) : 0, money = m + s + o > 0;
     const ac = C.ac >= 0 && /^AC[-\s]/i.test(x[C.ac]);
@@ -350,11 +351,15 @@ async function analyzeUploads(files, log) {
         const fr = finRowsFromGrid(sh.grid, "");
         if (fr.length) { finRows = finRows.concat(fr); continue; }
         const a = aipFromGrid(sh.grid);
-        if (a.length) { fileAip.push({ name: sh.name, a }); const y = (sh.title + " " + f.name).match(YEAR); if (y) state.aipYear = y[1]; }
+        if (a.length) { const y = sh.name.match(YEAR) || (sh.title + " " + f.name).match(YEAR); fileAip.push({ name: sh.name, a, y: y ? y[1] : "" }); }
       }
       // a workbook with the full AIP and a "MOOE only" copy of it: use the full AIP only
       const keep = fileAip.length > 1 && fileAip.some((x) => !/mooe\s*only/i.test(x.name)) ? fileAip.filter((x) => !/mooe\s*only/i.test(x.name)) : fileAip;
-      for (const x of keep) aip = aip.concat(x.a);
+      // old copies kept in the same workbook (often hidden sheets): only the latest year is used
+      const latest = keep.map((x) => x.y).sort().pop() || "", now = keep.filter((x) => x.y === latest);
+      if (latest) state.aipYear = latest;
+      if (now.length < keep.length) rep.notes.push(`${f.name} has AIP sheets of different years. Only the ${latest} sheet is used.`);
+      for (const x of now) aip = aip.concat(x.a);
     } else if (kind === "image") {
       images.push({ name: f.name, src: await fileToDataUrl(f), inHeader: /logo|seal/i.test(f.name), size: f.size, order: /logo|seal/i.test(f.name) ? -1 : 0 });
     } else rep.notes.push(`${f.name}: not a Word, Excel, PDF or picture file, so it was skipped.`);
@@ -418,17 +423,11 @@ async function analyzeUploads(files, log) {
   ensureTargets();
   for (const p of state.ppas) p.outcome = guessOutcome(p);
 
+  { const lost = tidyTargets(), tt = Object.fromEntries(struct().map((i) => [i.id, i.title])); const nm = [...new Set(lost.map((id) => tt[id]).filter(Boolean))];
+    if (nm.length) rep.notes.push(`These targets could not be read from the file, so suggested targets are used. Type the SIP's own targets in the Targets tab: ${nm.join("; ")}.`); }
   // profile facts, enrolment and personnel from what was read
   const T = state.targets, num = (v) => Number(String(v || "").split("|")[0].replace(/[^\d.]/g, "")) || 0;
-  const enrolIds = ["o2_1k", "o2_1e", "o2_1j", "o2_1s"].filter((id) => T[id] && T[id].src === "SIP");
-  if (enrolIds.length) {
-    const yrs = ["2025", "2026", "2027", "2028"];
-    state.trend = yrs.map((y, k) => {
-      const parts = enrolIds.map((id) => [id, num(k === 0 ? T[id].base : T[id].t[k - 1])]).filter((x) => x[1]);
-      const total = parts.filter(([id]) => id !== "o2_1k" || !T.o2_1e).reduce((a, [, v]) => a + v, 0);
-      return [y, String(total), (k === 0 ? "SIP target for 2025 (baseline)" : "SIP target") + ": " + parts.map(([id, v]) => ({ o2_1k: "Kinder", o2_1e: "Elem", o2_1j: "JHS", o2_1s: "SHS" })[id] + " " + v).join(" • ")];
-    }).filter((r) => +r[1]);
-  }
+  state.trend = buildTrend();
   // a teacher count, not the IPCRF percentage written in the same KPI row (e.g. "100" = 100%)
   const learners = state.trend && state.trend[0] ? num(state.trend[0][1]) : 0;
   const teachers = ["o1_3", "o1_3j", "o1_3s"].map((id) => {
@@ -512,7 +511,8 @@ async function analyzeUploads(files, log) {
   rep.found.push(`${state.ppas.length} projects found (names and acronym meanings as written in the ${SRC}).`);
   rep[state.team.length ? "found" : "missing"].push(state.team.length ? `${state.team.length} Planning Team members.` : "Planning Team list not found – the approval page will be short.");
   rep[state.org.S.length ? "found" : "missing"].push(state.org.S.length ? `Organizational SWOT taken from the ${SRC}.` : "No SWOT table found – the whole-school SWOT is empty.");
-  rep[state.fin.length ? "found" : "missing"].push(state.fin.length ? `Financial plan: ${state.fin.length} project blocks${b2r && b2r.fin ? " from the Book 2" : finRows.length ? " from the SIP" : " from the AIP"}.` : "No financial plan or AIP could be read.");
+  const divPlan = dropDivisionPlan(rep);
+  if (!divPlan) rep[state.fin.length ? "found" : "missing"].push(state.fin.length ? `Financial plan: ${state.fin.length} project blocks${b2r && b2r.fin ? " from the Book 2" : finRows.length ? " from the SIP" : " from the AIP"}.` : "No financial plan or AIP could be read.");
   if (aip.length) rep.found.push(`AIP ${state.aipYear || ""}: ${aip.length} lines.`);
   rep[pics.seal ? "found" : "missing"].push(pics.seal ? (pics.sealGuess ? "Seal cut from the header picture (check it)." : "School seal found.") : `No school seal found in the SIP – ${state.outside ? "an empty circle is used" : "the Division seal is used"}. Add the school logo (.png/.jpg) in step 1 to use it.`);
   rep[pics.cover ? "found" : "missing"].push(pics.cover ? `Cover photo chosen from the ${docs ? (b2r ? "Word file" : "SIP") : "pictures"}.` : "No photo found for the cover.");
@@ -555,6 +555,49 @@ async function themeFromSealQuiet() {
   const top = Object.entries(bins).sort((a, b) => b[1] - a[1])[0]; if (!top) return;
   const hue = +top[0] / 24, hx = (l, s) => hsl2hex(hue, s, l);
   state.theme = { main: hx(0.2, 0.45), cover: hx(0.3, 0.65), cover_text: hx(0.92, 0.6), accent: "E3B341", gold: "F2D27E", lgold: "FFF6DE", lblue: hx(0.94, 0.45) }; state.themeName = "Seal";
+}
+
+// a financial plan of the whole Division pasted in a school's file ("319 schools", "17 school libraries"): its amounts are not the school's
+function isDivisionPlan(fin) {
+  let n = 0;
+  for (const e of fin || []) for (const o of e[6] || []) {
+    const ph = (o[2] || []).map((v) => String(v ?? "")), many = ph.some((v) => /^\d+$/.test(v.trim()) && +v >= 10);
+    if (ph.some((v) => /\d+\s+(elementary|secondary|schools)\b/i.test(v)) || (many && /number of (schools|school (health )?(clinics|libraries|heads)|(identified |public )schools|learning spaces)/i.test(o[1] || ""))) n++;
+  }
+  return n >= 2;
+}
+function dropDivisionPlan(rep) {
+  if (!isDivisionPlan(state.fin)) return false;
+  state.fin = []; state.finRows = [];
+  if (rep) rep.missing.push("The financial plan in your file is the Division's, not the school's (it counts many schools), so its amounts were not used. Estimated amounts are printed: replace them with your own AIP in Edit → Financial Plan.");
+  return true;
+}
+// learners in an enrolment target: "138|100%" → 138, "1% 313" → 313, "100%" alone → 0 (a rate, not a number of learners)
+function enrolNum(v) {
+  const s = String(v ?? "").split("|"), t = (s.length > 1 && s[0].trim() ? s[0] : s[s.length - 1]).replace(/\d+(\.\d+)?\s*%/g, " ").replace(/,(?=\d{3}\b)/g, "");
+  const m = t.match(/\d+(\.\d+)?/); return m && Number.isInteger(+m[0]) ? +m[0] : 0;
+}
+// targets copied from the wrong table are dropped (the app's suggested target takes their place), and numbers split by the PDF are joined
+function tidyTargets() {
+  const lost = [];
+  const join = (v) => (/^[₱P]?\s*[\d][\d,. ]*$/.test(String(v ?? "")) && /\d\s+\d|,\s*\./.test(v) ? String(v).replace(/\s+/g, "").replace(/,\./g, ".").replace(/^P/, "₱") : v);
+  for (const [id, g] of Object.entries(state.targets || {})) {
+    if (g.src === "NA") continue;
+    if ([...(g.t || []), g.base].some((x) => MONITOR_CELL.test(String(x ?? "")))) { delete state.targets[id]; lost.push(id); continue; }
+    g.t = (g.t || []).map(join); g.base = join(g.base); if (g.bc2) g.bc2 = join(g.bc2); if (g.bc3) g.bc3 = join(g.bc3);
+  }
+  for (const n of Object.values(state.narr || {})) for (const r of n.stock || []) if (r && MONITOR_CELL.test(r[2] || "")) r[2] = String(r[2]).replace(/\s*SY 2025–2026 result:[^.]*\.?/, (m) => (MONITOR_CELL.test(m) ? "" : m)).trim();
+  ensureTargets();
+  return lost;
+}
+function buildTrend() {
+  const T = state.targets, ids = ["o2_1k", "o2_1e", "o2_1j", "o2_1s"].filter((id) => T[id] && T[id].src === "SIP");
+  if (!ids.some((id) => id !== "o2_1k")) return [];   // Kindergarten alone is not the school's enrolment
+  return ["2025", "2026", "2027", "2028"].map((y, k) => {
+    const parts = ids.map((id) => [id, enrolNum(k === 0 ? T[id].base : T[id].t[k - 1])]).filter((x) => x[1]);
+    const total = parts.filter(([id]) => id !== "o2_1k" || !T.o2_1e).reduce((a, [, v]) => a + v, 0);
+    return [y, String(total), (k === 0 ? "SIP target for 2025 (baseline)" : "SIP target") + ": " + parts.map(([id, v]) => ({ o2_1k: "Kinder", o2_1e: "Elem", o2_1j: "JHS", o2_1s: "SHS" })[id] + " " + v).join(" • ")];
+  }).filter((r) => +r[1] >= 20);
 }
 
 // ---------------------------------------------------------------- outside Aklan: the school's own Division template

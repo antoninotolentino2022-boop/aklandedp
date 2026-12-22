@@ -247,6 +247,8 @@ function mapSO(code, t) {
   return [];
 }
 
+// cells of the SIP's monitoring table (data source, frequency, person in charge), which are not targets
+const MONITOR_CELL = /\bSF ?\d|\bmonthly\b|\byearly\b|\bquarterly\b|\bLIS\b|\bSMEA\b|coor ?din|\badviser\b|\bPIR\b/i;
 function readKpi(tables) {
   const found = {}; // id -> {vals:[2025,2026,2027,2028], so, text}
   const ctx = { so: "", grade: 0, nat12: false, path: false, als: false };
@@ -277,7 +279,7 @@ function readKpi(tables) {
       // need at least 7 value cells at the end: baseline, 2023 ... 2028
       const tail = cells.slice(-7);
       const okTail = cells.length >= 8 && tail.slice(3).every((x) => x && x.length < 70) && tail.slice(3).some((x) => /\d|level|func|stan|satis|outst|vs|connec|with|w\/out|not/i.test(x));
-      if (!okTail) continue;
+      if (!okTail || tail.slice(3).some((x) => MONITOR_CELL.test(x))) continue;
       const vals = tail.slice(3).map(cleanAll);
       if (so) {
         const code = ctx.so;
