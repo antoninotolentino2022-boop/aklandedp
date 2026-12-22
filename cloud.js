@@ -31,7 +31,9 @@ function loginScreen() {
     const dlg = h("div", { class: "modal" }, h("div", { class: "modal-in login" },
       h("h2", {}, "DEDP SIP Builder"), h("p", {}, "Sign in with the account given by your district or division."),
       u, p, h("button", { onclick: go }, "Sign in"), msg,
-      h("p", { class: "muted" }, h("a", { href: "#", onclick: (e) => { e.preventDefault(); dlg.remove(); resolve(false); } }, "Use without an account (work stays on this computer only)"))));
+      h("p", { class: "muted" }, h("a", { href: "#", onclick: (e) => { e.preventDefault(); dlg.remove(); resolve(false); } }, "Use without an account (Division of Aklan; work stays on this computer only)")),
+      h("button", { class: "ghost", onclick: () => { dlg.remove(); resolve("outside"); } }, "Outside the Division of Aklan"),
+      h("p", { class: "muted" }, "For any other DepEd school: no account, nothing saved online, and the names are left blank for you to fill in.")));
     document.body.append(dlg); u.focus();
   });
 }
@@ -48,7 +50,8 @@ async function cloudBoot() {
     const s = JSON.parse(localStorage.getItem("dedp_session") || "null");
     if (s && Date.now() - s.t < 5.5 * 3600e3) { CLOUD.token = s.token; CLOUD.user = s.user; }
   } catch (e) {}
-  if (!CLOUD.token && !(await loginScreen())) return;
+  if (!CLOUD.token) { const r = await loginScreen(); if (r !== true) { await setOutside(r === "outside"); return; } }
+  if (state.outside) await setOutside(false);   // an account is always a school or office of Aklan
   if (CLOUD.user && CLOUD.user.role === "school") await openCloudSchool(CLOUD.user.school, CLOUD.user.name, true);
 }
 
@@ -56,7 +59,7 @@ async function openCloudSchool(school, name, quiet) {
   try {
     const j = await api("load", { school });
     CUR = "c_" + school;
-    state = j.data ? Object.assign(blankState(), JSON.parse(j.data)) : blankState();
+    OUTSIDE = false; state = j.data ? loadState(j.data) : blankState();
     if (!state.school.id) state.school.id = school;
     if (!state.school.name && name) state.school.name = String(name).toUpperCase();
     INDEX[CUR] = state.school.short || state.school.name || school;
@@ -68,7 +71,7 @@ async function openCloudSchool(school, name, quiet) {
 
 // work made on this computer by an admin goes to that school's cloud folder once its School ID is known
 async function claimForSchool() {
-  if (!cloudOn() || CUR.startsWith("c_") || CLOUD.user.role !== "admin" || state.localOnly) return;
+  if (!cloudOn() || CUR.startsWith("c_") || CLOUD.user.role !== "admin" || state.localOnly || state.outside) return;
   const id = String(state.school.id || "").trim();
   if (!/^\d{6}$/.test(id)) return;
   const old = CUR, key = "c_" + id;
@@ -79,6 +82,7 @@ async function claimForSchool() {
   await DB.set("index", JSON.stringify(INDEX)); await DB.set("current", CUR);
 }
 function cloudSaveSoon() {
+  if (state.outside) return;   // never sent to Aklan's server
   if (cloudOn() && !CUR.startsWith("c_") && CLOUD.user.role === "admin" && !state.localOnly && /^\d{6}$/.test(String(state.school.id || "").trim())) { claimForSchool().then(cloudSaveSoon); return; }
   if (!cloudOn() || !CUR.startsWith("c_")) return;
   clearTimeout(CLOUD.timer);

@@ -296,6 +296,11 @@ async function analyzeUploads(files, log) {
   const slotBefore = CUR;
   const prev = state, schoolRole = typeof CLOUD !== "undefined" && CLOUD.user && CLOUD.user.role === "school";
   state = blankState(); SIPIMG = [];
+  if (state.outside && prev && prev.outside) {   // the region and division details typed earlier stay
+    for (const k of Object.keys(OTHER_OFFICE)) if (prev.school[k]) state.school[k] = prev.school[k];
+    if (prev.divTemplate) state.divTemplate = prev.divTemplate;
+    for (const k of ["region", "division"]) if (prev.images && prev.images[k]) state.images[k] = prev.images[k];
+  }
   if (typeof CLOUD !== "undefined" && CLOUD.user && CLOUD.user.role === "school") state.school.id = CLOUD.user.school;
   let docs = 0, finRows = [], aip = [], images = [], book2 = null, wordProj = [];
   const textPool = [];   // words from every file, to tell apart schools whose names end alike
@@ -366,9 +371,9 @@ async function analyzeUploads(files, log) {
   if (s.name && !s.id && typeof AKLAN_SCHOOLS !== "undefined") {
     const nz = (t) => String(t || "").toLowerCase().replace(/\s*\(.*?\)/g, "").replace(/[^a-z0-9ñ]+/g, " ").trim();
     const nm = nz(s.name);
-    if (!AKLAN_SCHOOLS.some((x) => nz(x[1]) === nm)) {
+    if (!SCHOOL_LIST().some((x) => nz(x[1]) === nm)) {
       const hay = " " + nz(textPool.join(" ")) + " ";
-      let c = AKLAN_SCHOOLS.filter((x) => nz(x[1]).endsWith(" " + nm));
+      let c = SCHOOL_LIST().filter((x) => nz(x[1]).endsWith(" " + nm));
       const inText = c.filter((x) => hay.includes(" " + nz(x[1]).split(" ").slice(0, -2).join(" ") + " "));
       if (s.district && c.some((x) => nz(x[2]) === nz(s.district))) c = c.filter((x) => nz(x[2]) === nz(s.district));
       const pick = c.length === 1 ? c[0] : inText.length === 1 ? inText[0] : c.filter((x) => inText.includes(x)).length === 1 ? c.find((x) => inText.includes(x)) : null;
@@ -455,6 +460,7 @@ async function analyzeUploads(files, log) {
       g.note = `New DEDP indicator; default target set by the app – review with the ${s.short || "school"} Planning Team.`; auto++;
     }
   }
+  if (state.divTemplate) { const n = applyDivisionTemplate(); auto -= n; if (n) rep.found.push(`${n} targets taken from your Division's template (${state.divTemplate.name}).`); }
 
   // financial plan
   if (!b2r) for (const row of finRows) { const p = addPPA(row[1]); if (p) row[1] = p.name; }
@@ -479,10 +485,10 @@ async function analyzeUploads(files, log) {
   fillStarters(!b2r);   // with a Book 2: only indicators it has no text for get starter text
   if (book2 && book2.fromPdf) {
     if (!s.name && typeof AKLAN_SCHOOLS !== "undefined") {   // the school, from its ID or the name on the PDF
-      const k = s.id ? AKLAN_SCHOOLS.find((x) => x[0] === s.id) : null;
+      const k = s.id ? SCHOOL_LIST().find((x) => x[0] === s.id) : null;
       const nz = (t) => " " + String(t || "").toLowerCase().replace(/[^a-z0-9ñ]+/g, " ").trim() + " ";
       const hay = nz(book2.pdfText); let best = k ? [k, 99] : null;
-      if (!best) for (const x of AKLAN_SCHOOLS) { const kk = nz(x[1].replace(/\s*\(.*?\)/g, "")); if (kk.length > 8 && hay.includes(kk) && (!best || kk.length > best[1])) best = [x, kk.length]; }
+      if (!best) for (const x of SCHOOL_LIST()) { const kk = nz(x[1].replace(/\s*\(.*?\)/g, "")); if (kk.length > 8 && hay.includes(kk) && (!best || kk.length > best[1])) best = [x, kk.length]; }
       if (best) { s.name = best[0][1].toUpperCase(); s.id = s.id || best[0][0]; s.district = s.district || best[0][2]; s.short = s.short || best[0][1]; }
     }
     log("Applying the Division review corrections…");
@@ -493,7 +499,7 @@ async function analyzeUploads(files, log) {
   // a School ID or district the files do not give: from the official list, when the school's name matches exactly
   if (s.name && (!s.id || !s.district) && typeof AKLAN_SCHOOLS !== "undefined") {
     const nz = (t) => String(t || "").toLowerCase().replace(/\s*\(.*?\)/g, "").replace(/[^a-z0-9ñ]+/g, " ").trim();
-    const hits = AKLAN_SCHOOLS.filter((x) => nz(x[1]) === nz(s.name));
+    const hits = SCHOOL_LIST().filter((x) => nz(x[1]) === nz(s.name));
     if (hits.length === 1) { s.id = s.id || hits[0][0]; s.district = s.district || hits[0][2]; }
   }
 
@@ -508,9 +514,10 @@ async function analyzeUploads(files, log) {
   rep[state.org.S.length ? "found" : "missing"].push(state.org.S.length ? `Organizational SWOT taken from the ${SRC}.` : "No SWOT table found – the whole-school SWOT is empty.");
   rep[state.fin.length ? "found" : "missing"].push(state.fin.length ? `Financial plan: ${state.fin.length} project blocks${b2r && b2r.fin ? " from the Book 2" : finRows.length ? " from the SIP" : " from the AIP"}.` : "No financial plan or AIP could be read.");
   if (aip.length) rep.found.push(`AIP ${state.aipYear || ""}: ${aip.length} lines.`);
-  rep[pics.seal ? "found" : "missing"].push(pics.seal ? (pics.sealGuess ? "Seal cut from the header picture (check it)." : "School seal found.") : "No school seal found in the SIP – the Division seal is used. Add the school logo (.png/.jpg) in step 1 to use it.");
+  rep[pics.seal ? "found" : "missing"].push(pics.seal ? (pics.sealGuess ? "Seal cut from the header picture (check it)." : "School seal found.") : `No school seal found in the SIP – ${state.outside ? "an empty circle is used" : "the Division seal is used"}. Add the school logo (.png/.jpg) in step 1 to use it.`);
   rep[pics.cover ? "found" : "missing"].push(pics.cover ? `Cover photo chosen from the ${docs ? (b2r ? "Word file" : "SIP") : "pictures"}.` : "No photo found for the cover.");
   for (const k of ["head", "psds"]) if (!s[k]) rep.missing.push(k === "head" ? "School Head's name not found." : "PSDS name not found.");
+  if (state.outside) rep.notes.push("Names and details not in your files print as blank lines. Fill them in at Edit: School, or later in Word and Excel.");
   if (!b2r) rep.notes.push("SWOT, challenges and strategies per indicator are general starter text built from the SIP's projects. Edit them for a stronger plan (optional).");
   else rep.notes.push("Book 2 uploaded: you can go straight to step 5 and create Book 3. Its targets, SWOT, strategies and financial plan are the ones in your Book 2.");
   if (!b2r) rep.notes.push("Strengths and Weaknesses follow the Division SWOT rule: a number, then \"which led to\" (strengths) or \"which resulted to\" (weaknesses) and the result. The number is the school's 2025–2026 baseline; where the SIP has no data the app puts an estimate based on the school's size and targets.");
@@ -548,6 +555,74 @@ async function themeFromSealQuiet() {
   const top = Object.entries(bins).sort((a, b) => b[1] - a[1])[0]; if (!top) return;
   const hue = +top[0] / 24, hx = (l, s) => hsl2hex(hue, s, l);
   state.theme = { main: hx(0.2, 0.45), cover: hx(0.3, 0.65), cover_text: hx(0.92, 0.6), accent: "E3B341", gold: "F2D27E", lgold: "FFF6DE", lblue: hx(0.94, 0.45) }; state.themeName = "Seal";
+}
+
+// ---------------------------------------------------------------- outside Aklan: the school's own Division template
+// Reads the KPI list and any targets on the Dashboard sheet of another Division's Book 2 workbook, filled in or still blank.
+async function readDivisionTemplate(file) {
+  const kind = await sniffFile(file);
+  if (kind !== "excel") throw new Error("Please upload the Excel (.xlsx) template. Word and PDF templates cannot be read.");
+  const sheets = await gridsFromAny(file);
+  let dash = null, hr = -1, kc = -1;
+  for (const s of [...sheets].sort((a, b) => /dashboard/i.test(b.name) - /dashboard/i.test(a.name))) {
+    hr = s.grid.findIndex((r) => r.some((c) => /^KPIs?$/i.test(b2s(c))));
+    if (hr >= 0) { dash = s; kc = s.grid[hr].findIndex((c) => /^KPIs?$/i.test(b2s(c))); break; }
+  }
+  if (!dash) throw new Error("No Dashboard sheet with a KPI column was found, so this template cannot be read. The files will follow the Aklan format.");
+  const nc = Math.max(0, kc - 1), kpis = []; let oc = 0;
+  for (let r = hr + 1; r < dash.grid.length; r++) {
+    const row = dash.grid[r].map(b2s), full = row.filter(Boolean); if (!full.length) continue;
+    const om = full[0].match(/Outcome\s*#?\s*(\d)/i);
+    if (om && full.every((x) => x === full[0])) { oc = +om[1]; continue; }
+    if (full.every((x) => x === full[0]) && /strategic levers?/i.test(full[0])) { oc = 6; continue; }
+    if (/^\d+$/.test(row[nc]) && row[kc] && !/^\d+$/.test(row[kc])) kpis.push({ oc, no: row[nc], title: row[kc], level: null });
+  }
+  if (kpis.length < 5) throw new Error("The KPI list of this template could not be read. The files will follow the Aklan format.");
+  const ok = (v) => v && !/^(NDA|NA|N\/A|TBD|0?%|-|—)$/i.test(b2s(v).split("|").pop()) && /\d/.test(v);
+  const pc = (v) => { const p = String(v || "").split("|"); return /%/.test(p[p.length - 1]) ? p[p.length - 1].trim() : v; };   // the head counts beside a % belong to whoever filled the template in
+  const rows = b2DashRows(dash.grid).filter((e) => e.t.every(ok)).map((e) => ({ oc: e.oc, no: e.no, title: e.title, level: e.level, t: e.t.map(pc), bc2: ok(e.bc2) ? pc(e.bc2) : "", bc3: ok(e.bc3) ? pc(e.bc3) : "" }));
+  return { name: file.name, at: new Date().toISOString(), kpis, rows };
+}
+// the template's targets go only to indicators the school's SIP has no target for
+function applyDivisionTemplate() {
+  const D = state.divTemplate; if (!D) return 0;
+  const S = struct(), used = new Set(); let n = 0;
+  for (const e of D.rows) {
+    const it = b2Match(S, e, used); if (!it) continue; used.add(it.id);
+    const g = state.targets[it.id]; if (!g || g.src !== "NEW" || !g.auto) continue;
+    g.t = [...e.t]; g.bc2 = e.bc2 || e.t[2]; g.bc3 = e.bc3 || e.t[2]; g.auto = false; g.note = `Target from the Division's template (${D.name}).`; n++;
+  }
+  return n;
+}
+function compareDivisionTemplate() {
+  const D = state.divTemplate, S = struct(), heads = S.filter((i, k) => S.findIndex((x) => x.outcome === i.outcome && x.no === i.no && x.title === i.title) === k);
+  const hit = new Set(), extra = []; let other = 0;   // other: indicators of grade levels this school does not offer
+  for (const e of D.kpis) { const it = b2Match(heads, e, hit); if (it) hit.add(it.id); else if (Object.values(STRUCTURES).some((X) => b2Match(X, e, new Set()))) other++; else extra.push(e.title); }
+  return { same: hit.size + other, extra, missing: heads.filter((i) => !hit.has(i.id)).map((i) => i.title) };
+}
+function outsideCard(redraw) {
+  const D = state.divTemplate, c = D ? compareDivisionTemplate() : null, msg = h("p", { class: "muted" });
+  const names = (xs) => h("ul", {}, ...xs.map((x) => h("li", {}, x)));
+  return h("div", { class: "card outside" }, h("h3", {}, "⚠ Please read: for schools outside the Division of Aklan"),
+    h("ul", {},
+      h("li", {}, h("b", {}, "This follows the Aklan format. "), "The layout, indicators and starter text are those used in the Schools Division of Aklan. Your Division may require a different format. Check with your own Division Office before you submit."),
+      h("li", {}, h("b", {}, "Review the targets. "), "Targets not found in your SIP are only suggestions made by the app. Your Division and your School Planning Team decide the final targets."),
+      h("li", {}, h("b", {}, "Fill in the blank lines. "), "The region, division, superintendent and other names not in your files print as blank lines."),
+      h("li", {}, h("b", {}, "The PDF cannot be typed on. "), "Fill in the details before you create it, or finish the Word file and save that as PDF."),
+      h("li", {}, h("b", {}, "Nothing is saved online. "), "Your work stays in this browser. Keep a copy of your files.")),
+    h("p", {}, h("button", { class: "small", onclick: () => go("school") }, "Fill in the details and upload your Division's seals")),
+    h("h3", {}, "Your Division's Book 2 template (optional)"),
+    h("p", { class: "muted" }, "Upload the blank or filled-in Excel template. The app compares its indicators with the Aklan list and uses its targets where your SIP has none. The files keep the Aklan layout."),
+    h("div", { class: "row" },
+      h("label", { class: "btn small" }, D ? "Upload another template" : "Upload the template (Excel)", h("input", { type: "file", accept: ".xlsx,.xls,.xlsm", hidden: true, onchange: async (e) => {
+        const f = e.target.files[0]; if (!f) return; msg.textContent = "Reading the template…";
+        try { state.divTemplate = await readDivisionTemplate(f); applyDivisionTemplate(); save(); redraw(); } catch (x) { console.error(x); msg.textContent = x.message; msg.className = "warn"; }
+      } })),
+      D ? h("button", { class: "small ghost", onclick: () => { delete state.divTemplate; save(); redraw(); } }, "Remove") : ""),
+    msg,
+    D ? h("div", {}, h("p", { class: "ok" }, `${D.name}: ${c.same} of its ${D.kpis.length} indicators are in the app. ${D.rows.length ? `${D.rows.length} rows have targets; these are used where your SIP has none.` : "It has no targets filled in, so the app's suggested targets stay."}`),
+      c.extra.length ? h("details", { open: true }, h("summary", {}, `${c.extra.length} in your Division's template but not in the app: add these to the files yourself`), names(c.extra)) : "",
+      c.missing.length ? h("details", {}, h("summary", {}, `${c.missing.length} in the app but not in your Division's template: ask your Division if these are needed`), names(c.missing)) : "") : "");
 }
 
 // ---------------------------------------------------------------- the page
@@ -598,6 +673,7 @@ function viewQuick(m) {
   const btnC = h("button", { class: "big", disabled: !state.school.name && !REPORT, onclick: () => generate("all") }, "Create the files");
   m.append(
     h("h2", {}, "Make the DEDP SIP files: upload, read, create, submit, Book 3"),
+    state.outside ? outsideCard(() => go("quick")) : "",
     modeCard(() => go("quick")),
     h("div", { class: "card step" }, h("div", { class: "num" }, "1"), h("div", {}, h("h3", {}, "Upload"), drop, fileIn, list)),
     h("div", { class: "card step" }, h("div", { class: "num" }, "2"), h("div", {}, h("h3", {}, "Read and analyze"),
@@ -605,6 +681,7 @@ function viewQuick(m) {
       btnA, logEl, repEl)),
     h("div", { class: "card step" }, h("div", { class: "num" }, "3"), h("div", {}, h("h3", {}, QMODE === "refine" ? "Create the refined Book 2" : "Create"),
       h("p", { class: "muted" }, "Downloads the Word SIP, the Excel SIP workbook and the SWOT Matrix (in one zip)."),
+      state.outside ? h("p", { class: "warn" }, "Aklan format: check it against your own Division's template. The PDF cannot be typed on, so fill in the details in Edit: School before you create it.") : "",
       h("div", { class: "row" }, btnC,
         h("button", { class: "ghost", onclick: () => generate("docx") }, "Word only"), h("button", { class: "ghost", onclick: () => generate("xlsx") }, "Excel only"), h("button", { class: "ghost", onclick: () => generate("swot") }, "SWOT only")),
       h("p", { id: "gen-status", class: "muted" }),
@@ -616,6 +693,8 @@ function viewQuick(m) {
 
 // Step 4: submit the files in the Division's Google Form, and mark it so the Division sees it in Monitoring
 function submitCard() {
+  if (state.outside) return h("div", { class: "card step" }, h("div", { class: "num" }, "4"), h("div", {}, h("h3", {}, "Fill in and submit to your Division"),
+    h("p", { class: "muted" }, "Open the Word and Excel files, fill in the blank lines (region, division, names, signatures) and check everything. Then submit them the way your own Schools Division Office asks.")));
   const done = state.submitted;
   const stat = h("p", { class: done ? "ok" : "muted" }, done ? `Marked as submitted on ${new Date(done).toLocaleString("en-PH", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}${state.submittedBy ? " by " + state.submittedBy : ""}.` : "After uploading in the form, click “I have submitted” so the Division Office sees it in Monitoring.");
   return h("div", { class: "card step" }, h("div", { class: "num" }, "4"), h("div", {}, h("h3", {}, "Submit to the Division"),
@@ -633,11 +712,11 @@ function submitCard() {
 // Step 5: SIP Book 3, after Book 2 is submitted to the Division Office
 function book3Card() {
   const admin = typeof CLOUD !== "undefined" && cloudOn() && CLOUD.user.role === "admin";
-  const ready = !!state.submitted || !!state.fromBook2 || !!state.refined || admin;
+  const ready = !!state.submitted || !!state.fromBook2 || !!state.refined || admin || (!!state.outside && !!(state.school.name || REPORT));
   const yrs = h("input", { value: state.school.book3_years || "2026–2028", style: "width:120px", onchange: (e) => { state.school.book3_years = e.target.value.trim() || "2026–2028"; save(); } });
   return h("div", { class: "card step" + (ready ? "" : " off") }, h("div", { class: "num" }, "5"), h("div", {}, h("h3", {}, "SIP Book 3"),
     h("p", { class: "muted" }, "The full School Improvement Plan in the Division's Book 3 format (A4, Bookman Old Style 11): cover, acknowledgement, table of contents, DepEd VMV, executive summary, school's current situation, improvement plan, financial plan, SMEA, risk management plan and appendices – written from the same data as Book 2."),
-    ready ? "" : h("p", { class: "warn" }, "Available after Book 2 is submitted to the Division Office (step 4). Already have your Book 2? Choose “I already made a Book 2” at the top, upload it, click Read and analyze, create the corrected Book 2 (step 3), and Book 3 opens here."),
+    ready ? "" : state.outside ? h("p", { class: "warn" }, "Upload your files and click Read and analyze first.") : h("p", { class: "warn" }, "Available after Book 2 is submitted to the Division Office (step 4). Already have your Book 2? Choose “I already made a Book 2” at the top, upload it, click Read and analyze, create the corrected Book 2 (step 3), and Book 3 opens here."),
     state.refined ? h("p", { class: "ok" }, "Made from the corrected Book 2 you just created.") : state.fromBook2 ? h("p", { class: "ok" }, "Using the school's uploaded Book 2.") : "",
     h("div", { class: "row" }, h("label", {}, "Plan years on the cover ", yrs),
       h("button", { class: "big", disabled: !ready, onclick: () => generateBook3() }, "Create Book 3 (Word)")),

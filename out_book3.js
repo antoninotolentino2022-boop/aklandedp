@@ -11,6 +11,7 @@ const {
 } = docx;
 const FONT = "Bookman Old Style", BODY = 22;               // 11 pt
 const S = D.school, TH = D.theme;
+const OUT_ = !!D.outside, DIVN = OUT_ ? S.division : "Schools Division of Aklan";   // outside Aklan: the school's own division, or a blank line
 const SDO = "1F3864", SDO2 = "2E75B6", GOLD = "FFC000", LGOLD = "FFF2CC", LBLUE = "DEEAF6", GREY = "595959";   // SDO Aklan colors
 const YEARS = opts.years || "2026–2028";
 const short = S.short || S.name;
@@ -89,7 +90,7 @@ const coverTbl = (() => {
     title("School"), title("Improvement"), title("Plan"),
     P("", { after: 300 }),
     P([S.address, S.id ? "School ID " + S.id : ""].filter(Boolean).join("  •  "), { align: AlignmentType.LEFT, indent: { left: 500 }, size: 18, color: GREY, after: 0 }),
-    P(`${S.district || ""}${S.district ? "  •  " : ""}Schools Division of Aklan`, { align: AlignmentType.LEFT, indent: { left: 500 }, size: 18, color: GREY }),
+    P(`${S.district || ""}${S.district ? "  •  " : ""}${DIVN}`, { align: AlignmentType.LEFT, indent: { left: 500 }, size: 18, color: GREY }),
   ], right, { noBorder: true, rowSpan: 2 });
   return T([band, right], [HR([left1, rightCell], { h: 3800, rule: HeightRule.EXACT }), HR([left2], { h: 12000, rule: HeightRule.EXACT })]);
 })();
@@ -100,13 +101,13 @@ const coverBack = [
   P(S.name, { align: AlignmentType.CENTER, bold: true, size: 24, color: SDO, after: 0 }),
   P(S.address || "", { align: AlignmentType.CENTER, size: 20, color: GREY, after: 1600 }),
   new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 60 }, children: [image("region", 150, 150)] }),
-  P("Department of Education • Region VI – Western Visayas", { align: AlignmentType.CENTER, size: 18, color: GREY, after: 0 }),
+  P(`Department of Education • ${OUT_ ? S.region : "Region VI – Western Visayas"}`, { align: AlignmentType.CENTER, size: 18, color: GREY, after: 0 }),
 ];
 const coverStory = [
   P("ABOUT THE COVER", { align: AlignmentType.CENTER, bold: true, size: 28, color: SDO, after: 300 }),
   new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 240 }, children: [image("cover", 520, 306)] }),
   P(`The cover shows the learners and the learning environment of ${S.name}. It reflects what this plan is about: the situation of every learner, the needs of disadvantaged learners, a safe and child-friendly learning environment, and the learning recovery that the school continues to pursue from ${YEARS}.`),
-  P(`The band in the official color of the Schools Division of Aklan stands for the school's place in one Division working toward the same goals. The ${short} seal and the Division seal together express the shared responsibility of the school, the community and the Division for the learners.`),
+  P(`The band in the official color of the ${DIVN} stands for the school's place in one Division working toward the same goals. The ${short} seal and the Division seal together express the shared responsibility of the school, the community and the Division for the learners.`),
   S.motto ? P(`The school's battle cry, “${S.motto},” guides the programs, projects and activities in this plan.`) : P(""),
 ];
 
@@ -114,7 +115,7 @@ const coverStory = [
 const ack = [
   P("ACKNOWLEDGEMENT", { align: AlignmentType.CENTER, bold: true, size: 28, color: SDO, after: 360 }),
   P(`This School Improvement Plan of ${S.name} is the product of the commitment and collaboration of many people who share one desire: to give every learner of the school a better chance to learn, grow and succeed.`),
-  P(`The School Planning Team is grateful to ${S.sds || "the Schools Division Superintendent"}${S.sds_pos ? ", " + S.sds_pos : ", Schools Division Superintendent"}, for the leadership and direction of the Schools Division of Aklan; to Luz U. Banson, EdD, CESO VI, Assistant Schools Division Superintendent; and to Dr. Mikko Jan D. Lopez, Senior Education Program Specialist for Planning and Research, for the guidance and technical assistance in the preparation of this plan.`),
+  P(`The School Planning Team is grateful to ${S.sds || "the Schools Division Superintendent"}${S.sds_pos ? ", " + S.sds_pos : ", Schools Division Superintendent"}, for the leadership and direction of the ${DIVN}; to ${OUT_ ? `${S.asds}, ${S.asds_pos}` : "Luz U. Banson, EdD, CESO VI, Assistant Schools Division Superintendent"}; and to ${OUT_ ? `${S.planning}, ${S.planning_pos}` : "Dr. Mikko Jan D. Lopez, Senior Education Program Specialist for Planning and Research"}, for the guidance and technical assistance in the preparation of this plan.`),
   P(`Our sincere thanks go to ${S.psds || "our Public Schools District Supervisor"}${S.psds_pos ? ", " + S.psds_pos : ""}${S.district ? ", " + S.district : ""}, for the support and the technical assistance given throughout the planning process.`),
   P(`We thank the teachers and non-teaching personnel of ${short} for their time, data and ideas; the officers and members of the School Governing Council and the Parent-Teacher Association; the barangay officials and the local government unit; and our partners and stakeholders who continue to support the school's programs.`),
   P("Above all, we thank the learners and their families, who remain the reason and the inspiration of this plan, and the Almighty God for the wisdom and strength to complete it."),
@@ -266,7 +267,7 @@ const cur = [H1("III. School's Current Situation"), H2("1. Introducing the Schoo
 {
   const f = (re) => (D.facts.find((x) => re.test(x[0])) || [])[1] || "";
   const intro = [];
-  intro.push(`${S.name}${S.id ? " (School ID " + S.id + ")" : ""} is a public school in ${S.address || "the Province of Aklan"}${S.district ? ", " + S.district : ""}, Schools Division of Aklan, offering ${levels}.`);
+  intro.push(`${S.name}${S.id ? " (School ID " + S.id + ")" : ""} is a public school in ${S.address || "the Province of Aklan"}${S.district ? ", " + S.district : ""}, ${DIVN}, offering ${levels}.`);
   const tr = D.trend.filter((r) => r[0] && !isNDA(r[1]));
   if (tr.length) intro.push(`Its enrolment was ${andList(tr.map((r) => `${fmt(num(r[1]) ?? r[1])} in ${/^SY/i.test(r[0]) ? r[0] : "SY " + r[0]}`))}.`);
   const pers = D.personnel.filter((r) => r[0] && !/^total/i.test(r[0]) && !isNDA(r[1]));
@@ -435,11 +436,11 @@ const sig = (lbl, name, pos, w) => C([P(lbl, { size: 20, after: 520, align: Alig
 const s3 = [Math.floor(CWP / 2), CWP - Math.floor(CWP / 2)];
 const appCert = [H2("C. Certificate of Validation"), P("", { after: 200 }),
   P("CERTIFICATE OF VALIDATION", { align: AlignmentType.CENTER, bold: true, size: 30, color: SDO, after: 360 }),
-  P(`This is to certify that the School Improvement Plan (SIP) ${YEARS} of ${S.name}${S.id ? " (School ID " + S.id + ")" : ""}, ${S.district || ""}, Schools Division of Aklan, has been reviewed and validated in accordance with the guidelines on the enhanced School Improvement Planning process (DepEd Order No. 44, s. 2015) and the Division Education Development Plan.`, { size: BODY, after: 200 }),
+  P(`This is to certify that the School Improvement Plan (SIP) ${YEARS} of ${S.name}${S.id ? " (School ID " + S.id + ")" : ""}, ${S.district || ""}, ${DIVN}, has been reviewed and validated in accordance with the guidelines on the enhanced School Improvement Planning process (DepEd Order No. 44, s. 2015) and the Division Education Development Plan.`, { size: BODY, after: 200 }),
   P("The plan is found to be aligned with the targets of the Division and is hereby recommended for implementation.", { after: 200 }),
-  P(`Given this ____ day of ______________, ${YEARS.split("–")[0]} at the Schools Division Office of Aklan.`, { after: 600 }),
-  T(s3, [HR([sig("Validated by:", S.psds, S.psds_pos || "Public Schools District Supervisor", s3[0]), sig("", "DR. MIKKO JAN D. LOPEZ", "Senior Education Program Specialist, Planning and Research", s3[1])]),
-    HR([sig("Recommending approval:", "LUZ U. BANSON, EdD, CESO VI", "Assistant Schools Division Superintendent", s3[0]), sig("Approved:", S.sds || "", S.sds_pos || "Schools Division Superintendent", s3[1])])])];
+  P(`Given this ____ day of ______________, ${YEARS.split("–")[0]} at the ${OUT_ ? S.division.replace(/^Schools Division of/i, "Schools Division Office of") : "Schools Division Office of Aklan"}.`, { after: 600 }),
+  T(s3, [HR([sig("Validated by:", S.psds, S.psds_pos || "Public Schools District Supervisor", s3[0]), sig("", OUT_ ? S.planning : "DR. MIKKO JAN D. LOPEZ", OUT_ ? S.planning_pos : "Senior Education Program Specialist, Planning and Research", s3[1])]),
+    HR([sig("Recommending approval:", OUT_ ? S.asds : "LUZ U. BANSON, EdD, CESO VI", OUT_ ? S.asds_pos : "Assistant Schools Division Superintendent", s3[0]), sig("Approved:", S.sds || "", S.sds_pos || "Schools Division Superintendent", s3[1])])])];
 const tw = [Math.round(CWP * 0.36), Math.round(CWP * 0.30), Math.round(CWP * 0.18)]; tw.push(CWP - sumw(tw));
 const appTeam = [H2("D. School Planning Team Committee Members"),
   T(tw, [HR([H("Name", tw[0]), H("Position / Sector", tw[1]), H("Role", tw[2]), H("Signature", tw[3])], { header: true }),

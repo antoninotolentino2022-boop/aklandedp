@@ -100,3 +100,5 @@ span.warn { color: #8a6d00; }
 .rv-item { margin: 0 0 10px; } .rv-item label { font-size: 13px; color: #444; display: block; margin-bottom: 3px; } .rv-item textarea { font: inherit; font-size: 14px; }
 
 .modes .row{gap:10px;flex-wrap:wrap}.mode{flex:1 1 200px;display:flex;flex-direction:column;gap:4px;text-align:left;background:#fff;color:inherit;border:2px solid #cfd6e4;border-radius:10px;padding:10px 12px;cursor:pointer}.mode span{font-size:.85em;opacity:.8}.mode.on{border-color:#1a56c4;background:#eef4ff}
+
+.card.outside { border-left: 6px solid #C58B00; background: #fffdf5; } .card.outside li { margin: 4px 0; }

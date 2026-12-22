@@ -53,18 +53,59 @@ function groupsOf(items) {
 const _p = (s) => { s = String(s ?? "").trim(); if (s.includes("|")) { const [a, b] = s.split("|"); return [a.trim(), b.trim()]; } return ["", s]; };
 
 // ============================================================== state
+// Outside the Division of Aklan (no account): no Aklan names, seals or school list. What the user does not type prints as a blank line.
+let OUTSIDE = false;
+const AKLAN_OFFICE = { division: "Schools Division of Aklan", region: "Region VI – Western Visayas", sds: "FELICIANO C. BUENAFE JR., CESO V", sds_pos: "Schools Division Superintendent, SDO Aklan" };
+const OTHER_OFFICE = { division: "", region: "", sds: "", sds_pos: "Schools Division Superintendent", asds: "", asds_pos: "Assistant Schools Division Superintendent", planning: "", planning_pos: "Senior Education Program Specialist, Planning and Research" };
 function blankState() {
   return {
-    v: 1, levels: "K6",
-    school: { name: "", short: "", id: "", address: "", district: "", division: "Schools Division of Aklan", region: "Region VI – Western Visayas",
-      head: "", head_pos: "", psds: "", psds_pos: "Public Schools District Supervisor", sds: "FELICIANO C. BUENAFE JR., CESO V",
-      sds_pos: "Schools Division Superintendent, SDO Aklan", motto: "", cover_line: "Kindergarten to Grade 6", sip_period: "2023–2028", teachers: "" },
+    v: 1, levels: "K6", outside: OUTSIDE,
+    school: { name: "", short: "", id: "", address: "", district: "", head: "", head_pos: "", psds: "", psds_pos: "Public Schools District Supervisor", ...(OUTSIDE ? OTHER_OFFICE : AKLAN_OFFICE), motto: "", cover_line: "Kindergarten to Grade 6", sip_period: "2023–2028", teachers: "" },
     theme: { ...THEMES.Navy }, themeName: "Navy",
     images: { seal: null, cover: null, photo: null }, photo_caption: "",
     trend: [], personnel: [], facts: [], team: [],
     targets: {}, ppas: [], narr: {}, org: { S: [], W: [], O: [], T: [] },
     fin: [], finRows: [], aip: [], aipYear: "", notes: { fin: "", data: "" },
   };
+}
+
+// a saved draft keeps its own kind (Aklan, or outside Aklan)
+function loadState(json) {
+  const j = typeof json === "string" ? JSON.parse(json) : json;
+  OUTSIDE = !!(j && j.outside);
+  return Object.assign(blankState(), j || {});
+}
+// choose Aklan or outside Aklan: a draft of the other kind is kept, and work goes on in a draft of the chosen kind
+async function setOutside(on) {
+  on = !!on;
+  if (!!state.outside !== on) {
+    let key = null;
+    for (const k of Object.keys(INDEX)) { const d = await DB.get("school:" + k); if (d && !!JSON.parse(d).outside === on) { key = k; break; } }
+    if (key) { CUR = key; state = loadState(await DB.get("school:" + key)); }
+    else {
+      if (state.school.name) { let n = 1; while (INDEX["s" + n]) n++; CUR = "s" + n; }
+      OUTSIDE = on; state = blankState();
+    }
+    SIPIMG = []; UPLOADS.length = 0; REPORT = null; ensureTargets(); save();
+  }
+  OUTSIDE = on; showOffice();
+}
+// the page header, title and tabs follow the kind of school that is open
+function showOffice() {
+  const o = !!state.outside, t = $("header .brand span"); OUTSIDE = o;
+  if (t) t.textContent = "School Improvement Plan 2026–2028 • " + (o ? "For schools outside the Division of Aklan" : "Schools Division of Aklan");
+  document.title = "DEDP SIP Builder" + (o ? "" : " – Schools Division of Aklan");
+  const r = $('nav button[data-tab="review"]'); if (r) r.style.display = o ? "none" : "";   // the Division check is SDO Aklan's own checklist
+}
+// blank lines for what was not filled in, so it can be typed in Word or Excel
+function withBlanks(S) {
+  if (!state.outside) return S;
+  const L = "____________________", b = { ...S };
+  const d = { name: L, id: "____________", address: L, district: "District of ____________", division: "Schools Division of ____________", region: "Region ____________",
+    head: L, head_pos: "School Head", psds: L, psds_pos: "Public Schools District Supervisor", sds: L, sds_pos: "Schools Division Superintendent",
+    asds: L, asds_pos: OTHER_OFFICE.asds_pos, planning: L, planning_pos: OTHER_OFFICE.planning_pos };
+  for (const [k, v] of Object.entries(d)) if (!String(b[k] || "").trim()) b[k] = v;
+  return b;
 }
 
 // IndexedDB autosave
@@ -88,7 +129,7 @@ function save() {
 }
 async function openSchool(key) {
   const d = await DB.get("school:" + key);
-  CUR = key; state = d ? Object.assign(blankState(), JSON.parse(d)) : blankState(); SIPIMG = []; ensureTargets();
+  CUR = key; state = d ? loadState(d) : blankState(); showOffice(); SIPIMG = []; ensureTargets();
   await DB.set("current", CUR); save();
 }
 async function newSchool() { let n = 1; while (INDEX["s" + n]) n++; INDEX["s" + n] = "New school"; await openSchool("s" + n); go("start"); }
@@ -177,7 +218,7 @@ function shortOf(name) {
 }
 function officialSchool(id) {
   if (typeof AKLAN_SCHOOLS === "undefined" || !id) return null;
-  return AKLAN_SCHOOLS.find((x) => x[0] === String(id).trim()) || null;
+  return SCHOOL_LIST().find((x) => x[0] === String(id).trim()) || null;
 }
 function schoolCore(name) {
   return " " + String(name || "").toLowerCase().replace(/\s*\(.*?\)/g, "").replace(/national high school|integrated school|elementary school|primary school|national school|elementary|high school|school/g, " ")
@@ -188,7 +229,7 @@ function listedOtherType(name, district) {
   if (typeof AKLAN_SCHOOLS === "undefined" || !name) return null;
   const core = schoolCore(name); if (core.trim().length < 3) return null;
   const d = String(district || "").toLowerCase().replace(/district of\s*/i, "").trim();
-  const all = AKLAN_SCHOOLS.filter((x) => schoolCore(x[1]) === core);
+  const all = SCHOOL_LIST().filter((x) => schoolCore(x[1]) === core);
   if (all.some((x) => schoolType(x[1]) === schoolType(name))) return null;   // the school is still listed as it is in the SIP
   let hits = all.filter((x) => schoolType(x[1]) !== schoolType(name));
   if (d && hits.length > 1) hits = hits.filter((x) => x[2].toLowerCase().startsWith(d.split(/\s+/)[0]));
@@ -297,7 +338,7 @@ async function importDraft(f) {
       await DB.set("index", JSON.stringify(INDEX)); toast(`${Object.keys(j.schools).length} schools restored.`); go("start"); return;
     }
     let n = 1; while (INDEX["s" + n]) n++; CUR = "s" + n;
-    state = Object.assign(blankState(), j); ensureTargets(); save(); toast("Draft opened as a new school."); go("school");
+    state = loadState(j); showOffice(); ensureTargets(); save(); toast("Draft opened as a new school."); go("school");
   }
   catch (e) { toast("That is not a draft file of this app.", true); }
 }
@@ -345,16 +386,17 @@ function viewSchool(m) {
     h("div", { class: "row" },
       h("button", { class: "primary", onclick: () => { saveSchoolLock(); toast("School details saved. Uploaded files will not replace them."); go("school"); } }, L ? "Save again" : "Save school details"),
       L ? h("button", { class: "ghost", onclick: () => { if (!confirm("Stop keeping the saved school details? The next Read and analyze will take them from the files again.")) return; delete state.schoolLock; save(); go("school"); } }, "Stop keeping") : ""));
-  m.append(h("h2", {}, "School"), lockCard,
+  m.append(h("h2", {}, "School"), state.outside ? h("p", { class: "muted" }, "Anything you leave empty here prints as a blank line, which you can fill in later in Word or Excel. The Book 2 PDF cannot be typed on, so fill in the details here before making it.") : "", lockCard,
     h("div", { class: "card" }, h("h3", {}, "Basic information"),
       h("div", { class: "grid" },
         nameF, shortF, field(s, "id", "School ID", { onchange: () => {
           if (!/^\d{6}$/.test(String(s.id).trim())) return;
           const ch = applyOfficialSchool(); if (ch && ch.length) { save(); toast(`From the Division's school list: ${ch.join(", ")} updated.`); go("school"); }
         } }),
-        field(s, "address", "Address"), field(s, "district", "District"), field(s, "division", "Division"),
+        field(s, "address", "Address"), field(s, "district", "District"), field(s, "division", "Division (e.g. Schools Division of …)"), state.outside ? field(s, "region", "Region (e.g. Region I – Ilocos Region)") : "",
         field(s, "head", "School Head"), field(s, "head_pos", "Position (e.g. Principal I)"), field(s, "teachers", "Number of teachers"),
         field(s, "psds", "PSDS"), field(s, "psds_pos", "PSDS position"), field(s, "sds", "SDS"), field(s, "sds_pos", "SDS position"),
+        ...(state.outside ? [field(s, "asds", "ASDS"), field(s, "asds_pos", "ASDS position"), field(s, "planning", "Division planning officer (validates the SIP)"), field(s, "planning_pos", "Planning officer's position")] : []),
         field(s, "motto", "Motto / tagline (from the SIP)", { wide: true }), field(s, "cover_line", "Cover line (offering, founding year)", { wide: true })),
       h("label", { class: "f" }, h("span", {}, "Levels offered"),
         h("select", { onchange: (e) => { setLevels(e.target.value); state.levelsByUser = true; save(); toast("Levels offered changed: cover line, indicators, targets and starter text updated."); go("school"); } },
@@ -376,6 +418,19 @@ function viewSchool(m) {
     h("button", { onclick: () => go("targets") }, "Next: Targets →"));
 }
 
+// a seal on a white square, 400 px
+async function squarePicture(src) {
+  const im = await loadImg(src), cv = document.createElement("canvas"); cv.width = cv.height = 400; const c = cv.getContext("2d");
+  c.fillStyle = "#fff"; c.fillRect(0, 0, 400, 400); const k = Math.min(400 / im.width, 400 / im.height); c.drawImage(im, (400 - im.width * k) / 2, (400 - im.height * k) / 2, im.width * k, im.height * k);
+  return cv.toDataURL("image/jpeg", 0.92);
+}
+// an empty circle in place of a seal that was not uploaded (right-click it in Word: Change Picture)
+function emptySeal(words, type) {
+  const cv = document.createElement("canvas"); cv.width = cv.height = 360; const c = cv.getContext("2d");
+  c.fillStyle = "#fff"; c.fillRect(0, 0, 360, 360); c.strokeStyle = "#8a8a8a"; c.lineWidth = 6; c.setLineDash([18, 12]); c.beginPath(); c.arc(180, 180, 168, 0, 7); c.stroke();
+  c.fillStyle = "#6a6a6a"; c.font = "bold 46px Arial, sans-serif"; c.textAlign = "center"; words.forEach((w, i) => c.fillText(w, 180, 196 + (i - (words.length - 1) / 2) * 56));
+  return cv.toDataURL(type || "image/jpeg", 0.92);
+}
 // images: seal (round crop), cover (2.35:1), photo (1.44:1)
 function imagePickers() {
   const box = h("div", {});
@@ -388,6 +443,8 @@ function imagePickers() {
     ...Object.keys(THEMES).map((n) => h("button", { class: "swatch" + (state.themeName === n ? " on" : ""), style: `background:#${THEMES[n].cover};color:#fff`, onclick: () => { state.theme = { ...THEMES[n] }; state.themeName = n; save(); go("school"); } }, n)),
     h("button", { class: "small", onclick: () => themeFromSeal() }, "Match the seal"),
     h("span", { class: "muted" }, " Pick colors that differ from nearby schools."));
+  const office = !state.outside ? "" : h("div", { class: "row", style: "align-items:flex-end" }, ...[["region", "Region seal"], ["division", "Division seal"]].map(([k, t]) => h("div", {}, h("b", {}, t), h("br"), prev(k, 80), h("br"),
+    h("label", { class: "btn small" }, "Upload", h("input", { type: "file", accept: "image/*", hidden: true, onchange: async (e) => { const f = e.target.files[0]; if (!f) return; try { state.images[k] = await squarePicture(await fileToDataUrl(f)); save(); go("school"); } catch (x) { toast("That picture could not be read.", true); } } })))));
   const pool = h("div", { class: "pool" });
   const own = h("label", { class: "btn small" }, "Upload a picture", h("input", { type: "file", accept: "image/*", hidden: true, onchange: async (e) => { const f = e.target.files[0]; if (!f) return; const src = await fileToDataUrl(f); SIPIMG.unshift({ name: f.name, src, inHeader: false }); drawPool(); } }));
   const drawPool = () => {
@@ -400,7 +457,7 @@ function imagePickers() {
         h("button", { class: "tiny", onclick: () => cropDialog(im.src, "photo") }, "Photo")))));
   };
   drawPool();
-  box.append(row, theme, h("div", { class: "row" }, own, field(state, "photo_caption", "Caption of the contents-page photo", { wide: true })), pool);
+  box.append(row, office, theme, h("div", { class: "row" }, own, field(state, "photo_caption", "Caption of the contents-page photo", { wide: true })), pool);
   return box;
 }
 function fileToDataUrl(f) { return new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); }); }
@@ -730,9 +787,9 @@ function toD() {
   const fin = state.fin.map((e) => { const x = JSON.parse(JSON.stringify(e)); if (![1, 2, 3, 4, 5].includes(x[0])) x[0] = 3; return x; });
   const aip_total = { mooe: 0, sef: 0, oth: 0, tot: 0 };
   const aip = state.aip.map((a) => { const t = a.mooe + a.sef + a.oth; aip_total.mooe += a.mooe; aip_total.sef += a.sef; aip_total.oth += a.oth; aip_total.tot += t; return { ...a, tot: t }; });
-  const school = { ...S, plan_period: "2026–2028 (Phase 2, Basecamp 1)", baseline_sy: "SY 2025–2026" };
+  const school = { ...withBlanks(S), plan_period: "2026–2028 (Phase 2, Basecamp 1)", baseline_sy: "SY 2025–2026" };
   const D = { school, theme: state.theme, enrol: [], trend: state.trend.filter((r) => r[0]), personnel: state.personnel.filter((r) => r[0]),
-    facts: state.facts.filter((r) => r[0]), team: state.team.filter((r) => r[0]), ppas, org: state.org, ind: items, fin, aip, aip_total, text: buildText(), outcomes: OUTCOMES };
+    facts: state.facts.filter((r) => r[0]), team: state.team.filter((r) => r[0]), ppas, org: state.org, ind: items, fin, aip, aip_total, text: buildText(), outcomes: OUTCOMES, outside: !!state.outside };
   return typeof completeBook2 === "function" ? completeBook2(D) : D;
 }
 
@@ -771,9 +828,13 @@ function whatDir(d, it, g) {
 // ---------------------------------------------------------------- checks + generate
 function checks() {
   const S = state.school, msgs = [];
-  for (const [k, l] of [["name", "School name"], ["short", "Short name"], ["id", "School ID"], ["address", "Address"], ["head", "School Head"], ["psds", "PSDS"], ["sds", "SDS"]])
+  if (state.outside) {
+    const e = [["name", "School name"], ["id", "School ID"], ["address", "Address"], ["district", "District"], ["division", "Division"], ["region", "Region"], ["head", "School Head"], ["psds", "PSDS"], ["sds", "SDS"], ["asds", "ASDS"], ["planning", "Division planning officer"]].filter(([k]) => !String(S[k] || "").trim()).map((x) => x[1]);
+    if (e.length) msgs.push(["warn", `These will print as blank lines to fill in: ${e.join(", ")}. You can type them in the School tab, or later in Word and Excel.`]);
+    if (!state.images.region || !state.images.division) msgs.push(["warn", "Region or Division seal not uploaded – an empty circle prints in its place (School tab)."]);
+  } else for (const [k, l] of [["name", "School name"], ["short", "Short name"], ["id", "School ID"], ["address", "Address"], ["head", "School Head"], ["psds", "PSDS"], ["sds", "SDS"]])
     if (!String(S[k] || "").trim()) msgs.push(["bad", `${l} is empty (School tab).`]);
-  if (!state.images.seal) msgs.push(["warn", "No school seal chosen – the Division seal will be used in its place (School tab)."]);
+  if (!state.images.seal) msgs.push(["warn", state.outside ? "No school seal chosen – an empty circle prints in its place (School tab)." : "No school seal chosen – the Division seal will be used in its place (School tab)."]);
   if (!state.images.cover) msgs.push(["warn", "No cover photo chosen (School tab)."]);
   if (!state.team.length) msgs.push(["warn", "The School Planning Team list is empty (School tab)."]);
   const miss = struct().filter((i) => { const g = state.targets[i.id]; return g && g.src !== "NA" && g.t.some((x) => !String(x || "").trim()); });
@@ -807,7 +868,10 @@ async function collectImages() {
   const fromUrl = (u) => b64(u.split(",")[1]);
   const asJpeg = async (u) => { if (u.startsWith("data:image/jpeg")) return fromUrl(u); const im = await loadImg(u); const cv = document.createElement("canvas"); cv.width = im.width; cv.height = im.height; const c = cv.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, cv.width, cv.height); c.drawImage(im, 0, 0); return fromUrl(cv.toDataURL("image/jpeg", 0.9)); };
   const IMG = { deped: b64(SHARED_ASSETS.deped), region: b64(SHARED_ASSETS.region), division: b64(SHARED_ASSETS.division) };
-  IMG.seal = state.images.seal ? fromUrl(state.images.seal) : await (async () => { const im = await loadImg("data:image/jpeg;base64," + SHARED_ASSETS.division); const cv = document.createElement("canvas"); cv.width = cv.height = 360; cv.getContext("2d").drawImage(im, 0, 0); return fromUrl(cv.toDataURL("image/png")); })();
+  if (state.outside) {
+    IMG.region = fromUrl(state.images.region || emptySeal(["REGION", "SEAL"])); IMG.division = fromUrl(state.images.division || emptySeal(["DIVISION", "SEAL"]));
+  }
+  IMG.seal = state.images.seal ? fromUrl(state.images.seal) : state.outside ? fromUrl(emptySeal(["SCHOOL", "SEAL"], "image/png")) : await (async () => { const im = await loadImg("data:image/jpeg;base64," + SHARED_ASSETS.division); const cv = document.createElement("canvas"); cv.width = cv.height = 360; cv.getContext("2d").drawImage(im, 0, 0); return fromUrl(cv.toDataURL("image/png")); })();
   const blank = (w, hh, col) => { const cv = document.createElement("canvas"); cv.width = w; cv.height = hh; const c = cv.getContext("2d"); c.fillStyle = "#" + col; c.fillRect(0, 0, w, hh); c.fillStyle = "#fff"; c.font = `${Math.round(hh / 8)}px serif`; c.textAlign = "center"; c.fillText(state.school.name || "", w / 2, hh / 2); return cv.toDataURL("image/jpeg", 0.9); };
   IMG.cover = await asJpeg(state.images.cover || blank(1200, 510, state.theme.cover));
   IMG.photo = await asJpeg(state.images.photo || state.images.cover || blank(900, 625, state.theme.main));
@@ -883,6 +947,7 @@ function viewHelp(m) {
   <li><b>Book 2</b> – the files for the REDP midterm review: the Word SIP, the Excel SIP workbook, the SWOT Matrix and the <b>Book 2 PDF</b> (all six parts – Dashboard, Stock Taking, SWOT Analysis, Challenges, Strategic Interventions, Financial Plan), named for submission: <i>Elementary_Name of School.pdf</i>, <i>Integrated School_Name of School.pdf</i> or <i>Secondary_Name of School.pdf</i>.</li>
   <li><b>Book 3</b> – the full School Improvement Plan in the Division's Book 3 format (A4, Bookman Old Style 11), made after Book 2 is submitted.</li></ul>
   <h3>Signing in</h3><p>Sign in with your School ID and the password given by the Division Office or the District. Your work is then saved to your school's account, so you can continue on any computer and the Division can see your progress. <i>Use without an account</i> keeps the work on this computer only.</p>
+  <h3>Schools outside the Division of Aklan</h3><p>Click <i>Outside the Division of Aklan</i> on the sign-in window. No account is needed and nothing is saved online. Aklan's names, seals and school list are not used: the region, division, superintendent and other names print as blank lines that you fill in, in <i>Edit: School</i> or later in Word and Excel. The format and the indicators are those used in Aklan, so check them against your own Division's template, and submit the files to your own Division Office.</p>
   <h3>Make the files (main page)</h3><ol>
   <li><b>Upload</b> – the school's SIP 2023–2028 (any Word file or a PDF saved from Word; a scanned PDF cannot be read) and the AIP or financial plan (any Excel file). Optional: the school logo as a picture.</li>
   <li><b>Read and analyze</b> – the app reads the KPI targets, projects, planning team, SWOT, pictures and financial plan, and writes the plan. It lists what it found and what is missing.</li>
@@ -960,10 +1025,10 @@ async function boot() {
     CUR = (await DB.get("current")) || Object.keys(INDEX)[0] || "s1";
     if (!INDEX[CUR]) INDEX[CUR] = "New school";
     const d = await DB.get("school:" + CUR);
-    state = d ? Object.assign(blankState(), JSON.parse(d)) : blankState();
+    state = d ? loadState(d) : blankState();
   } catch (e) { state = blankState(); }
   ensureTargets();
-  await cloudBoot();
+  await cloudBoot(); showOffice();
   if (cloudOn() && CLOUD.user.role === "admin") { nav.append(h("button", { "data-tab": "monitor", onclick: () => go("monitor") }, "Monitoring")); nav.append(h("button", { "data-tab": "accounts", onclick: () => go("accounts") }, "Accounts")); }
   go("quick");
 }

@@ -294,7 +294,7 @@ function applyBook2(b2, rep) {
   const s = state.school;
   state.levels = b2.levels;
   state.targets = b2.targets;
-  for (const [k, v] of Object.entries(b2.school)) if (v && !s[k]) s[k] = v;
+  for (const [k, v] of Object.entries(b2.school)) if (v && !s[k] && !/_{4,}/.test(v)) s[k] = v;   // blank lines not filled in yet are not details
   for (const p of b2.ppas) { const x = addPPA(p.name, p.acr); if (x) Object.assign(x, { status: p.status, outcome: p.outcome, lead: p.lead || x.lead, desc: p.desc || x.desc }); }
   const code = (name) => { if (!name) return ""; const p = addPPA(name); return p ? p.code : ""; };
   state.narr = {};

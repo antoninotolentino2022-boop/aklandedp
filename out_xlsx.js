@@ -94,7 +94,7 @@ async function buildSipXlsx(D, IMG) {
   const indOf = (code) => { const it = D.ind.find((i) => (i.strat || []).some((x) => x[2] === code || (x[3] || []).includes(code))); return it ? it.title.replace(/\s*:\s*$/, "") + (/:\s*$/.test(it.title) && it.level ? " " + it.level : "") : ""; };
   const FOOT = `${S.short} – DEDP-aligned SIP 2026–2028`;
   const wb = new ExcelJS.Workbook();
-  wb.creator = S.head; wb.calcProperties.fullCalcOnLoad = true;
+  wb.creator = D.outside ? S.name : S.head; wb.calcProperties.fullCalcOnLoad = true;
 
   const titleBlock = (sh, title, n, sub) => {
     sh.row([[1, n, "QBEDP, REDP AND DEDP ALIGNMENT WORKSHOP", { bold: true, size: 13, align: CWRAP, border: false }]], 22);
