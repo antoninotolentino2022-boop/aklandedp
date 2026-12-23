@@ -212,6 +212,7 @@ function parseBook2(sheets) {
         if (/^(subtotal|grand total)/i.test(row[0]) || /^(subtotal|grand total)/i.test(row[cP])) { cur = null; continue; }
         const om = row[0].match(/Outcome\s*(\d)/i); if (om) oc = +om[1];
         if (!row[cP] && !row[cX]) continue;
+        if (/^(rows tagged|note\b)/i.test(row[cP]) || (row[cP].length > 60 && row.filter(Boolean).every((c) => c === row[cP]))) { cur = null; continue; }   // the note under the table, not a project
         if (row[cI]) lastInd = row[cI];
         if (tiered) {
           const t = row[cP].split("\n")[0].trim();

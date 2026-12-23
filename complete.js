@@ -70,6 +70,8 @@ const cbGood = (kind, x) => {
 };
 
 function completeBook2(D) {
+  // "Project GALS (Guide and Assist …)" already gives the meaning: it is not printed a second time
+  { const f = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9ñ]/g, ""); for (const p of D.ppas || []) if (p.acr && f(p.name).includes(f(p.acr))) p.acr = ""; }
   const ctx = cbSize();
   // a financial-plan block with a name but no PPA code (e.g. from an uploaded Book 2) gets its PPA, so it can be linked to a strategy
   const keyOf = (x) => cbClean(x).toLowerCase().replace(/\(.*?\)/g, " ").replace(/\bproject\b/g, " ").replace(/[^a-z0-9ñ]+/g, " ").trim();
@@ -243,6 +245,8 @@ function completeBook2(D) {
   const indTitle = (it) => `${it.level && !/^all/i.test(it.level) ? it.level : "All levels"}: ${String(it.title || "").replace(/\s*:\s*$/, "")}`;
   const est = { 1: 15000, 2: 20000, 3: 10000, 4: 20000, 5: 15000 };
   D.estimated = D.estimated || [];
+  // a plan with amounts in two or more of the years 2026–2028 is a yearly plan: a year it leaves empty is not funded, so nothing is copied into it
+  const own_ = (D.fin || []).filter((e) => !/estimated/i.test(e[7] || "")), yearly = [1, 2, 3].filter((j) => own_.some((e) => (e[6] || []).some((o) => o[3] && Number(o[3][j]) > 0))).length > 1;
   // proposed PPAs with no financial-plan block
   for (const [code, { it, s }] of proposed) {
     if (funded.has(code) || !PPA[code]) continue;
@@ -258,7 +262,7 @@ function completeBook2(D) {
     const code = e[2], pr = proposed.get(code);
     if (!cbClean(e[1]) || /:\s*$/.test(e[1]) || /not yet linked/i.test(e[1])) { if (pr) e[1] = indTitle(pr.it); }
     if (!cbClean(e[4]) || /^as stated in/i.test(cbClean(e[4]))) e[4] = pr && cbClean(pr.s[0]) ? cbStop(pr.s[0]) + "." : `To carry out ${pname(code) || "the project"} as planned, in support of the school's DEDP targets.`;
-    let carried = false;
+    let carried = false, guessed = false;
     for (const o of e[6] || []) {
       if (!cbClean(o[0])) o[0] = pr ? cbStop(pr.s[1]) : `${pname(code)} carried out as planned`;
       const ph = o[2] = o[2] || [null, null, null, null], fi = o[3] = o[3] || [null, null, null, null];
@@ -269,12 +273,18 @@ function completeBook2(D) {
       const blank = (v) => v === null || v === undefined || v === "" || /^(nda|n\/?a|-+)$/i.test(String(v).trim());
       const pFirst = [1, 2, 3, 0].map((j) => ph[j]).find((v) => !blank(v));
       const fFirst = [1, 2, 3, 0].map((j) => fi[j]).find((v) => !blank(v) && Number(v) > 0);
+      if (e[8] === "exact" || (yearly && own_.includes(e) && [...ph, ...fi].some((v) => !blank(v) && String(v) !== "0"))) {
+        for (let j = 1; j <= 3; j++) { if (blank(fi[j])) fi[j] = 0; if (blank(ph[j])) ph[j] = fi[j] > 0 && pFirst !== undefined ? pFirst : "0"; }
+        continue;
+      }
+      if (blank(fi[1]) && blank(fi[2]) && blank(fi[3]) && Number(fi[0]) > 0) o._from25 = true;
       for (let j = 1; j <= 3; j++) {
         if (blank(ph[j])) { ph[j] = pFirst !== undefined ? pFirst : "100%"; carried = true; }
-        if (blank(fi[j]) || !(Number(fi[j]) > 0)) { fi[j] = fFirst !== undefined ? Number(fFirst) : est[ocOf(e[0])] || 10000; carried = true; }
+        if (blank(fi[j]) || !(Number(fi[j]) > 0)) { if (fFirst === undefined) guessed = true; fi[j] = fFirst !== undefined ? Number(fFirst) : est[ocOf(e[0])] || 10000; carried = true; }
       }
     }
-    if (carried && !/projected|estimated/i.test(e[7] || "")) e[7] = `${cbClean(e[7]) || "MOOE"} (2027–2028 projected from FY 2026)`;
+    if (guessed && !/projected|estimated/i.test(e[7] || "")) e[7] = `${cbClean(e[7]) || "MOOE"} (amounts with no figure in the plan are estimated; confirm in the AIP)`;
+    if (carried && !/projected|estimated/i.test(e[7] || "")) e[7] = `${cbClean(e[7]) || "MOOE"} (${(e[6] || []).some((o) => o._from25) ? "2026–2028 projected from FY 2025" : "2027–2028 projected from FY 2026"})`;
   }
   // keep the outcome order of the Division template
   D.fin.sort((a, b) => [1, 2, 4, 5, 3].indexOf(a[0]) - [1, 2, 4, 5, 3].indexOf(b[0]));
@@ -292,7 +302,11 @@ function completeBook2(D) {
     d.why = d.why || ["", "", ""];
     if (d.rev.every(blank)) {
       const b = String(d.base || "").trim();
-      if (b && !/^(NDA|NA)$/i.test(b)) d.rev.forEach((q, k) => { d.rev[k] = ["", b]; d.why[k] = d.why[k] || "Blank in the school's Book 2; set at the SY 2025–2026 level – confirm with the Planning Team."; });
+      { const pv_ = (x) => (Array.isArray(x) ? [...x] : ["", String(x ?? "")]), has = (x) => x && !/^(nda|na|n\/a|-+|)$/i.test(String(pv_(x)[1] || "").trim());
+        const og = (d.orig || []).filter(has), bv = pv_(d.base);
+        if (!og.length && !has(d.base) && typeof defaultTarget === "function") { const df = defaultTarget(it); if (df && df[0]) d.rev.forEach((q, k) => { d.rev[k] = _p(df[k]); d.why[k] = d.why[k] || "Blank in the school's Book 2; the DEDP target is used – confirm with the Planning Team."; }); }
+        if (og.length || has(d.base)) d.rev.forEach((q, k) => { const own = has((d.orig || [])[k]) ? d.orig[k] : og[og.length - 1]; d.rev[k] = own ? pv_(own) : [...bv];
+          d.why[k] = d.why[k] || (own ? "Blank in the school's Book 2; the original SIP target is kept." : "Blank in the school's Book 2; set at the SY 2025–2026 level – confirm with the Planning Team."); }); }
     } else d.rev.forEach((q, k) => {
       if (!blank(q)) return;
       const j = [k - 1, k + 1, k - 2, k + 2].find((x) => x >= 0 && x < 3 && !blank(d.rev[x]));
@@ -337,9 +351,9 @@ function completeBook2(D) {
       const pct = parseFloat(String(q[1]).replace(/[^0-9.]/g, ""));
       if (/parity|index/.test(t)) { q[0] = "Index"; continue; }
       if (cases) { q[0] = pct >= 100 ? "All" : "Reported cases"; continue; }
-      if (/decreas|increas|reduc|change|growth/.test(t)) { q[0] = "vs. SY 2025–2026"; continue; }   // a rate of change, not a share of people
+      if (/decreas|increas|reduc|change|growth/.test(t) || /increase|decrease/i.test(q[1])) { q[0] = "vs. SY 2025–2026"; continue; }   // a rate of change, not a share of people
       if (/mooe|\bsef\b|special education fund|budget|fund/.test(t)) { if (money > 0 && !isNaN(pct)) q[0] = peso((pct / 100) * money); else if (/share/.test(t) || !isNaN(pct)) q[0] = "Total budget"; continue; }
-      if (/facilit|classroom|building|\broom/.test(t)) { q[0] = "School facilities"; continue; }
+      if (/facilit|classroom|building|\broom/.test(t) && !/^percentage of (public school )?teachers/.test(t)) { q[0] = "School facilities"; continue; }
       if (base && !isNaN(pct)) q[0] = String(Math.round((pct / 100) * base));
     }
   }

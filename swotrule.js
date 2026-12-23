@@ -161,6 +161,7 @@ const SWOT_VIA = [" through {P}", " with the help of {P}", ", supported by {P},"
 function swotByRule(id, items, ppaName) {
   const r = SWOT_RULE[id];
   if (!r) return null;
+  ppaName = String(ppaName || "").replace(/^\d+\.\s*/, "").split(/\s+\d+\.\s/)[0].replace(/\s+Objective:.*$/i, "").trim();   // one project, by its name
   const est = [];
   const t = (state.targets[(items && items[0] && items[0].id) || id] || {});
   let raw = String(t.base || "").trim();
@@ -169,10 +170,13 @@ function swotByRule(id, items, ppaName) {
   const title = ((typeof struct === "function" ? struct() : []).find((i) => i.id === (items && items[0] && items[0].id)) || {}).title || "";
   const numericSlot = (s) => /\{B\} of |^\{B\} |by \{B\}|rate is \{B\}|ratio (is|at) \{B\}|index in completion is \{B\}|budget is \{B\}/i.test(s);
   let isNDA = !raw || /^(nda|n\/?a|none|-+|0?\s*$)/i.test(raw);
-  let B = raw, count = false;
+  let B = raw, count = false, enrolRow = null;
+  if (/^o2_1[kejs]$/.test(id) && (/increase/i.test(raw) || (/^\d+$/.test(raw) && raw !== "100")) && z.L) {   // a number of learners (or a yearly increase), not a share: the school's enrolment is the strength
+    enrolRow = (state.trend || [])[0] || ["", ""]; raw = B = String(z.L); isNDA = false;
+  }
   if (!isNDA && /^[0-9][0-9,.]*$/.test(raw)) {
     const v = parseFloat(raw.replace(/,/g, ""));
-    if (/^(Percentage|Percent)/i.test(title) && v <= 100) B = raw + "%";   // 95 → 95%
+    if (/^(Percentage|Percent)/i.test(title) && v <= 100 && !enrolRow && !(/^o2_(2|18|20)[a-z]?$/.test(id) && !(t.t || []).some((x) => /%/.test(String(x || ""))))) B = raw + "%";   // 95 → 95%
     else count = true;                                                      // 155 learners: a count, not a percent
   }
   const isText = !isNDA && !/^[0-9]/.test(B);
@@ -221,7 +225,7 @@ function swotByRule(id, items, ppaName) {
       `${z.T} teachers took part in planning for this area, which led to shared responsibility for improving it`], 3) + (viaEnd ? viaEnd : "") + ".";
     W = lead(pick(SWOT_OPEN_W, 5), fill(putB(r[0]))) + ", which resulted to " + fill(r[3]) + ".";
   } else {
-    S = lead(pick(SWOT_OPEN_S, 1), fill(putB(r[0]))) + (via.endsWith(",") ? via.slice(0, -1) : "") + ", which led to " + fill(r[1]) + (via && !via.endsWith(",") ? via : "") + ".";
+    S = lead(enrolRow ? (/^SY/.test(enrolRow[0]) ? `In ${enrolRow[0]}, ` : "") : pick(SWOT_OPEN_S, 1), fill(putB(r[0]))) + (via.endsWith(",") ? via.slice(0, -1) : "") + ", which led to " + fill(r[1]) + (via && !via.endsWith(",") ? via : "") + ".";
     W = lead(pick(SWOT_OPEN_W, 5), fill(fillW(r[2]))) + ", which resulted to " + (at100 && /\{G\}|\{W\}/.test(r[2]) ? "more effort needed to keep the 100% result" : fill(r[3])) + ".";
   }
   return { S, W, est };

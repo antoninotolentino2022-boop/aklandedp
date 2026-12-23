@@ -81,9 +81,12 @@ function finRowsFromGrid(grid, level) {
   for (let r = hdrEnd; r < grid.length; r++) {
     const row = grid[r].map((c) => (c === null || c === undefined ? "" : String(c).trim()));
     if (!row.some(Boolean) || /^(sub)?total|grand total/i.test(row.join(" ").trim())) continue;
-    const proj = (cols.proj >= 0 && row[cols.proj]) || lastProj; if (proj) lastProj = proj;
+    const cell = (cols.proj >= 0 && row[cols.proj]) || "";
+    if (/^(pillar\b|intermediate outcome|io\s*#?\d|so\s*\d+\.\d|enabling mechanism|programs?\s*\/)/i.test(cell) && cols.y.every((c) => !c.length || isNaN(parseFloat(String(row[c[c.length - 1]] || "").replace(/[₱,\s]/g, ""))) || /^20\d\d$/.test(row[c[c.length - 1]]))) continue;   // pillar, outcome and objective headings are not projects
+    const proj = cell || lastProj; if (proj) lastProj = proj;
     const output = (cols.out >= 0 && row[cols.out]) || (cols.act >= 0 && row[cols.act]) || "";
-    const ph = cols.y.map((c) => (c.length > 1 ? row[c[0]] : "") || null);
+    const isPct = /per[ce]+ntage|\brate\b/i.test((cols.pi >= 0 && row[cols.pi]) || "");
+    const ph = cols.y.map((c) => { const v = (c.length > 1 ? row[c[0]] : "") || null; return isPct && v && /^(0?\.\d+|1)$/.test(v) ? Math.round(+v * 100) + "%" : v; });   // Excel keeps 85% as 0.85
     const fi = cols.y.map((c) => { const v = row[c[c.length - 1]]; const n = Number(String(v || "").replace(/[₱,\s]/g, "")); return v && !isNaN(n) && /\d/.test(v) ? n : null; });
     if (!output && fi.every((x) => x === null)) continue;
     out.push([level || "All", proj.split(/\n| - /)[0].slice(0, 80), "", output, (cols.pi >= 0 && row[cols.pi]) || "", ...ph, ...fi, (cols.fund >= 0 && row[cols.fund]) || "MOOE", "SIP"]);
@@ -234,17 +237,26 @@ function imgStats(el, box) {
   const N = 48, cv = document.createElement("canvas"); cv.width = N; cv.height = N;
   const c = cv.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, N, N); c.drawImage(el, sx, sy, sw, sh, 0, 0, N, N);
   const d = c.getImageData(0, 0, N, N).data;
-  let white = 0, sat = 0, corner = 0, cornerN = 0, center = 0, centerN = 0; const hues = new Array(12).fill(0);
+  let white = 0, sat = 0, corner = 0, cornerN = 0, center = 0, centerN = 0; const rim = new Set(), hues = new Array(12).fill(0);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = (y * N + x) * 4, r = d[i], g = d[i + 1], b = d[i + 2];
     const wv = r > 225 && g > 225 && b > 225; const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
     if (wv) white++; sat += mx ? (mx - mn) / mx : 0;
     if (mx - mn > 40) { const [hh] = rgb2hsl(r, g, b); hues[Math.floor(hh * 12) % 12]++; }
     const dx = x - N / 2 + 0.5, dy = y - N / 2 + 0.5, rr = Math.sqrt(dx * dx + dy * dy) / (N / 2);
+    if (rr > 0.72 && rr < 1.02 && !wv) rim.add(Math.floor((Math.atan2(dy, dx) + Math.PI) / (2 * Math.PI) * 23.999));
     if (rr > 1.08) { cornerN++; if (wv) corner++; } else if (rr < 0.85) { centerN++; if (!wv) center++; }
   }
   const hs = hues.reduce((a, b) => a + b, 0);
-  return { dom: hs ? Math.max(...hues) / hs : 1, colored: hs / (N * N), white: white / (N * N), sat: sat / (N * N), corner: cornerN ? corner / cornerN : 0, center: centerN ? center / centerN : 0 };
+  return { ring: rim.size / 24, dom: hs ? Math.max(...hues) / hs : 1, colored: hs / (N * N), white: white / (N * N), sat: sat / (N * N), corner: cornerN ? corner / cornerN : 0, center: centerN ? center / centerN : 0 };
+}
+// the DepEd region and division seals are in every SIP; they are not the school's own logo
+async function officeSealTest() {
+  if (typeof SHARED_ASSETS === "undefined") return () => false;
+  const N = 20, px = (el, b) => { const cv = document.createElement("canvas"); cv.width = cv.height = N; const c = cv.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, N, N); c.drawImage(el, ...b, 0, 0, N, N); return c.getImageData(0, 0, N, N).data; };
+  const ref = [];
+  for (const k of ["region", "division"]) for (const t of ["png", "jpeg"]) { try { const im = await loadImg(`data:image/${t};base64,` + SHARED_ASSETS[k]); ref.push(px(im, [0, 0, im.width, im.height])); break; } catch (e) {} }
+  return (el, box) => { const a = px(el, box); return ref.some((r) => { let d = 0; for (let i = 0; i < a.length; i++) if (i % 4 !== 3) d += Math.abs(a[i] - r[i]); return d / (N * N * 3) < 38; }); };
 }
 async function pickPictures(images) {
   const info = (await Promise.all(images.slice(0, 200).map(imgInfo))).filter(Boolean);
@@ -259,11 +271,13 @@ async function pickPictures(images) {
     }
   }
   let best = null;
+  const isOffice = await officeSealTest();
   for (const c of cands) {
+    if (isOffice(c.el, c.box)) continue;
     const st = imgStats(c.el, c.box);
     // a seal: white/transparent corners, filled colorful middle
     const score = st.corner * 1.5 + st.center + st.sat * 0.8 + c.bonus;
-    if (st.corner > 0.8 && st.center > 0.7 && (!best || score > best.score)) best = { ...c, score };
+    if (st.corner > 0.8 && st.center > 0.7 && st.ring > 0.95 && (!best || score > best.score)) best = { ...c, score };
   }
   const seal = best ? cropTo(best.el, best.box[0] + best.box[2] / 2, best.box[1] + best.box[3] / 2, best.box[2] * 0.98, 1, "seal") : null;
   // photos: large landscape pictures that are not scanned pages or tables (not mostly white)
@@ -351,7 +365,7 @@ async function analyzeUploads(files, log) {
         const fr = finRowsFromGrid(sh.grid, "");
         if (fr.length) { finRows = finRows.concat(fr); continue; }
         const a = aipFromGrid(sh.grid);
-        if (a.length) { const y = sh.name.match(YEAR) || (sh.title + " " + f.name).match(YEAR); fileAip.push({ name: sh.name, a, y: y ? y[1] : "" }); }
+        if (a.length) { const y = sh.name.match(YEAR) || (sh.title + " " + f.name).match(YEAR) || sh.grid.slice(0, 14).flat().join(" ").match(YEAR); fileAip.push({ name: sh.name, a, y: y ? y[1] : "" }); }
       }
       // a workbook with the full AIP and a "MOOE only" copy of it: use the full AIP only
       const keep = fileAip.length > 1 && fileAip.some((x) => !/mooe\s*only/i.test(x.name)) ? fileAip.filter((x) => !/mooe\s*only/i.test(x.name)) : fileAip;
@@ -462,19 +476,23 @@ async function analyzeUploads(files, log) {
   if (state.divTemplate) { const n = applyDivisionTemplate(); auto -= n; if (n) rep.found.push(`${n} targets taken from your Division's template (${state.divTemplate.name}).`); }
 
   // financial plan
-  if (!b2r) for (const row of finRows) { const p = addPPA(row[1]); if (p) row[1] = p.name; }
+  if (!b2r || isDivisionPlan(state.fin)) for (const row of finRows) { const p = addPPA(row[1]); if (p) row[1] = p.name; }
   for (const a of aip) { const p = addPPA(a.proj); if (p) a.proj = p.name; }
-  if (b2r && b2r.fin) { /* financial plan kept exactly as in Book 2 */ }
+  // a Division budget pasted in the Book 2 gives way to the school's own AIP or WFP, if one was uploaded with it
+  const ownFin = !!(b2r && b2r.fin) && isDivisionPlan(state.fin) && (finRows.length || aip.length);
+  if (ownFin) { state.fin = []; state.finRows = []; rep.notes.push("The financial plan in the Book 2 is the Division's (it counts many schools), so the school's own AIP or WFP is used instead."); }
+  if (b2r && b2r.fin && !ownFin) { /* financial plan kept exactly as in Book 2 */ }
   else if (finRows.length) { state.finRows = finRows; state.fin = finFromRows(state, finRows); }
   else if (aip.length) {
+    if (!state.aipYear) { state.aipYear = "2026"; rep.notes.push("The AIP shows no year, so its amounts are placed under 2026. Check them in Edit → Financial Plan."); }
     const y = state.aipYear; const col = ["2025", "2026", "2027", "2028"].indexOf(y);
     state.finRows = aip.map((a) => { const ph = [null, null, null, null], fi = [null, null, null, null]; if (col >= 0) { ph[col] = a.phys || null; fi[col] = a.mooe + a.sef + a.oth; } return ["All", a.proj, "", a.output || a.act, "", ...ph, ...fi, a.sef ? "MOOE, SEF" : "MOOE", "AIP"]; });
     state.fin = finFromRows(state, state.finRows);
     rep.notes.push(`The SIP's six-year financial plan could not be read (it is usually a picture), so the Financial Plan is built from the AIP ${y || ""}. Add the SIP figures in Edit → Financial Plan if needed.`);
   }
-  if (!(b2r && state.aip.length)) state.aip = aip;
+  if (!(b2r && state.aip.length) || ownFin) state.aip = aip.length ? aip : state.aip;
   for (const p of state.ppas) if (!p.outcome || p.outcome === 2) p.outcome = guessOutcome(p, aip.filter((a) => a.proj === p.name));
-  if (!(b2r && b2r.fin) && state.fin && state.fin.length) {   // financial-plan blocks follow their project's outcome, in outcome order
+  if ((!(b2r && b2r.fin) || ownFin) && state.fin && state.fin.length) {   // financial-plan blocks follow their project's outcome, in outcome order
     for (const e of state.fin) { const p = state.ppas.find((x) => x.code === e[2]); if (p && p.outcome) e[0] = Number(p.outcome) || e[0]; }
     state.fin = state.fin.map((e, i) => [e, i]).sort((a, b) => (Number(a[0][0]) || 9) - (Number(b[0][0]) || 9) || a[1] - b[1]).map((x) => x[0]);
   }
@@ -581,11 +599,28 @@ function enrolNum(v) {
 function tidyTargets() {
   const lost = [];
   const join = (v) => (/^[₱P]?\s*[\d][\d,. ]*$/.test(String(v ?? "")) && /\d\s+\d|,\s*\./.test(v) ? String(v).replace(/\s+/g, "").replace(/,\./g, ".").replace(/^P/, "₱") : v);
+  // page numbers printed inside a cell ("373755% 37 37" is 55% on page 37), a comma left in front of a value
+  const clean = (v) => { if (typeof v !== "string") return v; let x = v.replace(/(^|\|)\s*,\s*(?=\d)/g, "$1"); const m = x.match(/^(\d{2})\1(\d{1,3}(?:,\d{3})*(?:\.\d+)?%?)(?:\s*\1){2}$/); return m ? m[2] : x; };
+  const isYear = (v) => /^20(2[3-9])$/.test(String(v ?? "").trim());
   for (const [id, g] of Object.entries(state.targets || {})) {
     if (g.src === "NA") continue;
+    g.t = (g.t || []).map(clean); if (g.t.some((v) => /^₱/.test(String(v)))) g.t = g.t.map((v) => (/^\d{1,3}(,\d{3})+$/.test(String(v)) ? "₱" + v : v));
+    for (const k of ["base", "bc2", "bc3"]) if (g[k]) g[k] = clean(g[k]);
+    if (Array.isArray(g.orig)) g.orig = g.orig.map(clean);
+    if (g.t.filter(isYear).length >= 2) {   // the year headings were read as the targets: use the target written in the objective
+      const p = String(g.from || "").split("|").slice(1).join("|").match(/\d{1,3}(?:\.\d+)?\s*%/);
+      if (p) { g.t = g.t.map(() => p[0]); g.base = "NDA"; } else { delete state.targets[id]; lost.push(id); continue; }
+    }
+    if (/^o2_1[kejs]$/.test(id)) {   // enrolment: "0% 312" is 312 learners; "1%" alone is the yearly increase, not the share enrolled
+      const f = (v) => { const s = String(v ?? "").trim(), m = s.match(/^\d(?:\.\d+)?%\s+(\d{2,5})$/); return m ? m[1] : /^[0-5](?:\.\d+)?%$/.test(s) ? s + " increase" : v; };
+      g.t = g.t.map(f); g.base = f(g.base); if (g.bc2) g.bc2 = f(g.bc2); if (g.bc3) g.bc3 = f(g.bc3);
+    }
+    if (g.t.some((v) => /(^|\|)100%$/.test(String(v)))) g.t = g.t.map((v) => String(v ?? "").replace(/(^|\|)1%?$/, (m, b) => (/\|1$|\|1%$|^1%$/.test(m) ? b + "100%" : m)));   // Excel keeps 100% as 1
+    if (/^100$/.test(String(g.base ?? "")) && g.t.filter(Boolean).every((v) => /%$/.test(String(v)))) g.base = "100%";
     if ([...(g.t || []), g.base].some((x) => MONITOR_CELL.test(String(x ?? "")))) { delete state.targets[id]; lost.push(id); continue; }
     g.t = (g.t || []).map(join); g.base = join(g.base); if (g.bc2) g.bc2 = join(g.bc2); if (g.bc3) g.bc3 = join(g.bc3);
   }
+  for (const p of state.ppas || []) p.name = String(p.name || "").replace(/^[*\s]+/, "").replace(/\s+Objective:.*$/i, "");
   for (const n of Object.values(state.narr || {})) for (const r of n.stock || []) if (r && MONITOR_CELL.test(r[2] || "")) r[2] = String(r[2]).replace(/\s*SY 2025–2026 result:[^.]*\.?/, (m) => (MONITOR_CELL.test(m) ? "" : m)).trim();
   ensureTargets();
   return lost;

@@ -35,7 +35,7 @@ const thin = { style: BorderStyle.SINGLE, size: 4, color: "8C8C8C" }, BORD = { t
 const none = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" }, NOB = { top: none, bottom: none, left: none, right: none };
 function C(content, w, o = {}) {
   const kids = Array.isArray(content) && content.length && content[0] instanceof Paragraph ? content
-    : [P(content, { size: o.size || 18, bold: o.bold, italic: o.italic, color: o.color, align: o.align ?? AlignmentType.LEFT, after: 0, line: 240 })];
+    : [P(content, { size: o.size || 18, bold: o.bold, italic: o.italic, color: o.color, align: o.align ?? AlignmentType.LEFT, after: 0, line: 240, keepNext: o.keepNext })];
   return new TableCell({ children: kids, width: { size: w, type: WidthType.DXA }, columnSpan: o.span, rowSpan: o.rowSpan,
     shading: o.fill ? { type: ShadingType.CLEAR, color: "auto", fill: o.fill } : undefined, verticalAlign: o.v || VerticalAlign.TOP,
     borders: o.noBorder ? NOB : BORD, textDirection: o.dir, margins: o.pad || { top: 50, bottom: 50, left: 80, right: 80 } });
@@ -44,9 +44,9 @@ const T = (widths, rows, o = {}) => new Table({ width: { size: widths.reduce((a,
 const HR = (cells, o = {}) => new TableRow({ children: cells, tableHeader: o.header, cantSplit: o.cantSplit ?? true, height: o.h ? { value: o.h, rule: o.rule || HeightRule.ATLEAST } : undefined });
 const H = (t, w, o = {}) => C(t, w, { bold: true, fill: o.fill || SDO, color: "FFFFFF", align: AlignmentType.CENTER, v: VerticalAlign.CENTER, size: o.size || 17, span: o.span, rowSpan: o.rowSpan });
 const sumw = (a) => a.reduce((x, y) => x + y, 0);
-const span = (t, ws, o = {}) => HR([C(t, sumw(ws), { span: ws.length, bold: o.bold ?? true, fill: o.fill || LGOLD, size: o.size || 17, italic: o.italic })]);
+const span = (t, ws, o = {}) => HR([C(t, sumw(ws), { span: ws.length, bold: o.bold ?? true, fill: o.fill || LGOLD, size: o.size || 17, italic: o.italic, keepNext: true })]);
 const H1 = (t) => new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun({ text: t, font: FONT })], keepNext: true });
-const H2 = (t) => new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun({ text: t, font: FONT })], keepNext: true });
+const H2 = (t, pb) => new Paragraph({ pageBreakBefore: !!pb, heading: HeadingLevel.HEADING_2, children: [new TextRun({ text: t, font: FONT })], keepNext: true });
 const H3 = (t) => new Paragraph({ heading: HeadingLevel.HEADING_3, children: [new TextRun({ text: t, font: FONT })], keepNext: true });
 const image = (k, w, h) => new ImageRun({ type: { deped: "jpg", region: "jpg", division: "jpg", seal: "png", cover: "jpg", photo: "jpg", band: "png" }[k], data: IMG[k], transformation: { width: w, height: h } });
 const brk = () => new Paragraph({ children: [new PageBreak()] });
@@ -66,10 +66,11 @@ const baseOf = (id) => { const it = D.ind.find((i) => i.id === id); return it &&
 const tgt28 = (it) => val(it.dash.rev[2]);
 const label = (it) => `${it.title}${it.level ? " – " + it.level : ""}`;
 const groupsOf = (items) => { const out = []; for (const i of items) { const k = `${i.no}|${i.title}|${i.outcome}`; if (out.length && out[out.length - 1].k === k) out[out.length - 1].items.push(i); else out.push({ k, no: i.no, title: i.title, outcome: i.outcome, items: [i] }); } return out; };
-const enrolNow = (() => { const t = D.trend.filter((r) => num(r[1])); const r = t.find((x) => /2025/.test(x[0])) || t.filter((x) => !/target/i.test(x[2] || "")).pop(); return r && num(r[1]) >= 20 ? num(r[1]) : null; })();
+const enrolNow = (() => { const t = D.trend.filter((r) => num(r[1])); const yr = (x) => +(String(x[0]).match(/20\d\d/) || [0])[0]; const r = t.filter((x) => !/target/i.test(x[2] || "")).sort((a, b) => yr(b) - yr(a))[0] || t.find((x) => /2025/.test(x[0])); return r && num(r[1]) >= 20 ? { n: num(r[1]), sy: /\d{4}\D+\d{4}/.test(r[0]) ? String(r[0]).replace(/^SY\s*/i, "") : "2025–2026" } : null; })();
 const teachers = num(S.teachers) || (D.personnel.find((p) => /teacher/i.test(p[0])) ? num(D.personnel.filter((p) => /teacher/i.test(p[0])).reduce((a, p) => a + (num(p[1]) || 0), 0)) : null);
-const T_ = teachers, L_ = enrolNow;   // from the Book 2 profile only; never estimated
+const T_ = teachers, L_ = enrolNow ? enrolNow.n : null;   // from the Book 2 profile only; never estimated
 const levels = S.levels_text || (D.facts.find((f) => /level|offer|curricul/i.test(f[0])) || [])[1] || (state.levels === "K6" ? "Kindergarten to Grade 6" : state.levels === "K10" ? "Kindergarten to Grade 10" : state.levels === "SEC" ? "Junior and Senior High School" : "Kindergarten to Grade 12");
+const SOT = !OUT_ && typeof soTable === "function" ? soTable(D, new Set(D.fin.map((e) => e[2]).filter(Boolean)).size) : null;   // SDO Aklan: the Division's strategic objectives and targets
 const fact = (re) => (D.facts.find((f) => re.test(f[0])) || [])[1] || "";
 const pct = (x) => (x == null ? "" : Math.round(x) + "%");
 
@@ -161,9 +162,9 @@ const ppaTop = D.ppas.slice(0, 6).map((p) => p.name + (p.acr ? ` (${p.acr})` : "
 const exec = [
   H1("II. Executive Summary"),
   H3("Where are we now?"),
-  P(`${S.name} is a public school in ${S.address || "the Division of Aklan"}${S.district ? ", " + S.district : ""}, offering ${levels}. ${L_ ? `In SY 2025–2026 it serves ${fmt(L_)} learners${T_ ? ` with ${fmt(T_)} teachers` : ""}. ` : T_ ? `It has ${fmt(T_)} teachers. ` : ""}${strongest.length ? "Its strengths include the " + strongest.map(say).join("; the ") + "." : "The school has kept steady results in access and in the protection of learners."} ${weakest.length ? "Gaps remain in the " + weakest.map(say).join("; the ") + "." : ""}`),
+  P(`${S.name} is a public school in ${S.address || "the Division of Aklan"}${S.district ? ", " + S.district : ""}, offering ${levels}. ${L_ ? `In SY ${enrolNow.sy} it serves ${fmt(L_)} learners${T_ ? ` with ${fmt(T_)} teachers` : ""}. ` : T_ ? `It has ${fmt(T_)} teachers. ` : ""}${strongest.length ? "Its strengths include the " + strongest.map(say).join("; the ") + "." : "The school has kept steady results in access and in the protection of learners."} ${weakest.length ? "Gaps remain in the " + weakest.map(say).join("; the ") + "." : ""}`),
   H3("Where do we want to go?"),
-  P(`By 2028 the school aims to reach the targets set in this plan under the five outcomes of the Division Education Development Plan: high-performing teachers; learners whose physical and mental well-being is protected; an efficient and supportive governance structure; high quality of education; and empowered and employable learners. ${live.length} key performance indicators carry yearly targets from 2026 to 2028.`),
+  P(`By 2028 the school aims to reach the targets set in this plan under the five outcomes of the Division Education Development Plan: high-performing teachers; learners whose physical and mental well-being is protected; an efficient and supportive governance structure; high quality of education; and empowered and employable learners. ${SOT ? `The plan carries ${SOT.groups.reduce((a, g) => a + g.sos.filter((x) => !x.na).length, 0)} strategic objectives with the Division's percentage targets for 2026, 2027, 2028, 2031 and 2035, and the number of teachers and learners of the school that each target covers.` : `${live.length} key performance indicators carry yearly targets from 2026 to 2028.`}`),
   H3("What challenges are we facing?"),
   ...(chalList.length ? chalList.map((c) => B(c)) : [P("The main challenges are learning gaps in reading and numeracy, the needs of learners in difficult situations, and limited facilities and resources.")]),
   H3("How do we intend to get there?"),
@@ -205,15 +206,15 @@ function indicatorStory(g) {
     const who = lv.length ? `For ${andList(lv)}, ` : "";
     const b = pv(d.base), yt = yearsTxt(d.rev);
     let s = who + (b === "NDA" ? "no baseline data was available for SY 2025–2026 (NDA)" : `the school recorded ${b} in SY 2025–2026`);
-    if (yt) s += `; the targets are ${yt}`;
+    if (yt && !SOT) s += `; the targets are ${yt}`;
     const changed = d.src === "SIP" && d.orig && d.orig.some((o, k) => pv(o) !== pv(d.rev[k]) && pv(o) !== "NDA");
-    if (changed) s += `, revised from the original SIP targets of ${yearsTxt(d.orig)}`;
+    if (changed && !SOT) s += `, revised from the original SIP targets of ${yearsTxt(d.orig)}`;
     const b2 = pv(d.bc2), b3 = pv(d.bc3);
-    if (b2 !== "NDA" || b3 !== "NDA") s += `. Toward the end of the DEDP, the school aims for ${b2} by Basecamp 2 and ${b3} by Basecamp 3`;
+    if (!SOT && (b2 !== "NDA" || b3 !== "NDA")) s += `. Toward the end of the DEDP, the school aims for ${b2} by Basecamp 2 and ${b3} by Basecamp 3`;
     parts.push(sentence(who ? s : s.charAt(0).toUpperCase() + s.slice(1)));
     for (const it of its) if (it.dash.rem && !/^From .*SIP/i.test(it.dash.rem) && !/^New DEDP indicator/i.test(it.dash.rem)) parts.push(sentence(`Remarks${it.level && its.length > 1 ? " (" + it.level + ")" : ""}: ${stripDot(it.dash.rem)}`));
   }
-  if (g.items.some((i) => i.dash.src === "NEW")) parts.push(g.items.every((i) => i.dash.src === "NEW") ? "This is a new DEDP indicator, so its targets were set by the School Planning Team." : "Lines that are new DEDP indicators carry targets set by the School Planning Team.");
+  if (!SOT && g.items.some((i) => i.dash.src === "NEW")) parts.push(g.items.every((i) => i.dash.src === "NEW") ? "This is a new DEDP indicator, so its targets were set by the School Planning Team." : "Lines that are new DEDP indicators carry targets set by the School Planning Team.");
   const lvls = g.items.map((i) => i.level).filter(Boolean);
   const ttl = /:\s*$/.test(g.title) && lvls.length ? `${g.title.replace(/[\s:]+$/, "")} ${andList(lvls.map((x) => x.toLowerCase()))}` : String(g.title).replace(/[\s:;,.]+$/, "");
   out.push(narr([R(`${g.no}. ${ttl}. `, { bold: true }), R(parts.join(" "))]));
@@ -227,7 +228,7 @@ function indicatorStory(g) {
   if (sw && (sw.S || sw.W || sw.O || sw.T)) {
     const runs = [];
     if (sw.S) runs.push(R("As to its strengths, "), ...swotRuns(endDot(lc(stripDot(sw.S)))), R(" "));
-    if (sw.W) runs.push(R("On the other hand, "), ...swotRuns(endDot(lc(stripDot(sw.W).replace(/^however,\s*/i, "")))), R(" "));
+    if (sw.W) runs.push(R("On the other hand, "), ...swotRuns(endDot(lc(stripDot(sw.W).replace(/^(however|still),\s*/i, "")))), R(" "));
     if (sw.O) runs.push(R(`The school sees an opportunity: ${endDot(lc(ifthen(stripDot(sw.O))))} `));
     if (sw.T) runs.push(R(`It also faces a threat: ${endDot(lc(ifthen(stripDot(sw.T))))}`));
     out.push(narr(runs));
@@ -252,7 +253,7 @@ function outcomeStory(o) {
   const groups = groupsOf(items);
   let met = 0, below = 0, nda = 0;
   for (const it of items) { const b = num(it.dash.base[1]), t = num(it.dash.rev[2][1]); if (b == null) nda++; else if (t != null && (lowerBetter(it) ? b <= t : b >= t)) met++; else below++; }
-  out.push(narr([R(`Outcome ${o} is measured by ${groups.length} indicator${groups.length > 1 ? "s" : ""} in the school's DEDP dashboard (${items.length} target line${items.length > 1 ? "s" : ""} counting the levels offered). In SY 2025–2026, ${met} line${met === 1 ? " has" : "s have"} already reached the 2028 target, ${below} ${below === 1 ? "is" : "are"} still below it${nda ? `, and ${nda} ${nda === 1 ? "has" : "have"} no baseline data (NDA)` : ""}.`)]));
+  out.push(narr([R(SOT ? `Outcome ${o} is measured by ${groups.length} indicator${groups.length > 1 ? "s" : ""} in the school's DEDP dashboard. In SY 2025–2026, ${items.length - nda} of the ${items.length} lines have baseline data${nda ? ` and ${nda} ${nda === 1 ? "has" : "have"} none (NDA)` : ""}. The targets for 2026 to 2035 are in Chapter IV.` : `Outcome ${o} is measured by ${groups.length} indicator${groups.length > 1 ? "s" : ""} in the school's DEDP dashboard (${items.length} target line${items.length > 1 ? "s" : ""} counting the levels offered). In SY 2025–2026, ${met} line${met === 1 ? " has" : "s have"} already reached the 2028 target, ${below} ${below === 1 ? "is" : "are"} still below it${nda ? `, and ${nda} ${nda === 1 ? "has" : "have"} no baseline data (NDA)` : ""}.`)]));
   for (const g of groups) out.push(...indicatorStory(g));
   const fins = D.fin.filter((x) => x[0] === o);
   if (fins.length) {
@@ -324,7 +325,7 @@ for (const o of [1, 2, 3, 4, 5]) {
     });
   }
 }
-const imp = [H1("IV. Improvement Plan"), H2("a. Key Performance Indicators (Targets)"),
+let imp = [H1("IV. Improvement Plan"), H2("a. Key Performance Indicators (Targets)"),
   P("The table shows the strategic objectives and the performance targets of the school under the five outcomes. Targets for 2026–2028 are those in the DEDP-aligned School Improvement Plan (Book 2).", { size: 20 }),
   T(kw, krows), H2("b. Strategic Directions, Strategies and Key Interventions"),
   P("Strategic directions are the priorities the school must focus on to address its key and immediate challenges and to make use of its opportunities. Key interventions are the specific actions — national programs, locally initiated interventions and short-term activities — written as output statements.", { size: 20 }),
@@ -357,8 +358,8 @@ for (const oc of [1, 2, 3, 4, 5].filter((o) => D.fin.some((x) => x[0] === o))) {
   sub.forEach((v, j) => (grand[j] += v));
   frows.push(HR([C(`Subtotal – Outcome ${oc}`, sumw(fwd.slice(0, 8)), { span: 8, bold: true, fill: LBLUE, size: 15, align: AlignmentType.RIGHT }), ...sub.map((v, j) => C(peso(v), fwd[8 + j], { bold: true, fill: LBLUE, size: 14, align: AlignmentType.RIGHT })), C("", fwd[12], { fill: LBLUE })]));
 }
-frows.push(HR([C("GRAND TOTAL", sumw(fwd.slice(0, 8)), { span: 8, bold: true, fill: GOLD, size: 16, align: AlignmentType.RIGHT }), ...grand.map((v, j) => C(peso(v), fwd[8 + j], { bold: true, fill: GOLD, size: 14, align: AlignmentType.RIGHT })), C("", fwd[12], { fill: GOLD })]));
-const fin = [H1("V. Financial Plan"), P("Physical and financial targets of the school's programs, projects and activities (PPAs), by outcome. NDA = no data available.", { size: 20 }), ...(D.fin.some((e) => /estimated; confirm/i.test(e[7] || "")) ? [P("Amounts marked “estimated” are placeholders. Replace them with the amounts in the school's AIP before this plan is signed.", { size: 20, italic: true })] : []), D.fin.length ? T(fwd, frows) : P("The financial plan will be added once the school's six-year work and financial plan is encoded.", { italic: true })];
+frows.push(HR([C("GRAND TOTAL", sumw(fwd.slice(0, 8)), { span: 8, bold: true, fill: GOLD, size: 16, align: AlignmentType.RIGHT }), ...grand.map((v, j) => C(v >= 1e6 ? peso(v).replace(/\.00$/, "") : peso(v), fwd[8 + j], { bold: true, fill: GOLD, size: 14, align: AlignmentType.RIGHT })), C("", fwd[12], { fill: GOLD })]));
+let fin = [H1("V. Financial Plan"), P("Physical and financial targets of the school's programs, projects and activities (PPAs), by outcome. NDA = no data available.", { size: 20 }), ...(D.fin.some((e) => /estimated; confirm/i.test(e[7] || "")) ? [P("Amounts marked “estimated” are placeholders. Replace them with the amounts in the school's AIP before this plan is signed.", { size: 20, italic: true })] : []), D.fin.length ? T(fwd, frows) : P("The financial plan will be added once the school's six-year work and financial plan is encoded.", { italic: true })];
 
 // ================================================================ VI. SMEA (landscape)
 const MOV = (id) => /^o1/.test(id) ? "Training certificates; IPCRF; LAC reports" : /^o2_(1|16|17|18|19|20|21|22)/.test(id) ? "SF1; SF4; LIS reports" : /^o2_(3|33|34)/.test(id) ? "Nutritional status report; feeding reports"
@@ -376,7 +377,7 @@ for (const o of [1, 2, 3, 4, 5]) {
   for (const it of items) mrows.push(HR([C(label(it), mw[0], { size: 14 }), C(val(it.dash.base), mw[1], { size: 14, align: AlignmentType.CENTER }), ...[0, 1, 2].map((k) => C(val(it.dash.rev[k]), mw[2 + k], { size: 14, align: AlignmentType.CENTER })),
     C(MOV(it.id), mw[5], { size: 13 }), C(FREQ(it.id), mw[6], { size: 13 }), C(WHO(it), mw[7], { size: 13 }), C("Quarterly SMEA; Program Implementation Review (PIR)", mw[8], { size: 13 })]));
 }
-const smea = [H1("VI. School Monitoring, Evaluation and Adjustment (SMEA)"),
+let smea = [H1("VI. School Monitoring, Evaluation and Adjustment (SMEA)"),
   P("The school monitors its targets quarterly. Results are reviewed in the SMEA and the Program Implementation Review, and adjustments to strategies and activities are made when targets are not on track.", { size: 20 }), T(mw, mrows)];
 
 // ================================================================ VII. RISK MANAGEMENT (landscape)
@@ -401,14 +402,14 @@ for (const o of [1, 2, 3, 4, 5]) {
   }
 }
 if (rid) est.push("risk probability and impact ratings");
-const risk = [H1("VII. Risk Management Plan"),
+let risk = [H1("VII. Risk Management Plan"),
   P("Risks are events that may stop the school from reaching its targets. Each risk is rated by its probability (1 Very Unlikely – 4 Very Likely) and impact (1 Very Low – 8 High); the risk priority is probability × impact (1–4 Low, 5–9 Medium, 10–19 High, 20 and above Very High).", { size: 20 }),
   rid ? T(rw, rrows) : P("No risks were listed; add threats in the Narrative tab of the app.", { italic: true })];
 
 // ================================================================ APPENDICES
 const half = Math.floor(CWP / 2);
 const lst = (xs) => (xs.length ? xs : ["—"]).map((x, i) => new Paragraph({ spacing: { after: 60, line: 240 }, children: swotRuns(`${i + 1}. ${x}`, { size: 17 }) }));
-const appSwot = [H1("Appendices"), H2("A. SWOT Analysis"), P("Organizational SWOT of the school.", { size: 20 }),
+let appSwot = [H1("Appendices"), H2("A. SWOT Analysis"), P("Organizational SWOT of the school.", { size: 20 }),
   T([half, CWP - half], [HR([H("STRENGTHS (internal)", half, { fill: "548235", size: 19 }), H("WEAKNESSES (internal)", CWP - half, { fill: "C55A11", size: 19 })]),
     HR([C(lst(D.org.S), half), C(lst(D.org.W), CWP - half)], { cantSplit: false }),
     HR([H("OPPORTUNITIES (external)", half, { fill: "2E75B6", size: 19 }), H("THREATS (external)", CWP - half, { fill: "7030A0", size: 19 })]),
@@ -431,10 +432,10 @@ for (const o of [1, 2, 3, 4, 5]) {
     });
   }
 }
-const appCross = [H2("B. Cross SWOT Analysis"), P("Strengths and weaknesses of each indicator paired with opportunities and threats, and the actionable strategies that follow.", { size: 20 }), T(xw, xrows)];
+let appCross = [H2("B. Cross SWOT Analysis"), P("Strengths and weaknesses of each indicator paired with opportunities and threats, and the actionable strategies that follow.", { size: 20 }), T(xw, xrows)];
 const sig = (lbl, name, pos, w) => C([P(lbl, { size: 20, after: 520, align: AlignmentType.LEFT }), P(name || "____________________", { bold: true, size: 20, align: AlignmentType.CENTER, after: 0 }), P(pos || "", { size: 18, align: AlignmentType.CENTER, after: 0 })], w, { noBorder: true });
 const s3 = [Math.floor(CWP / 2), CWP - Math.floor(CWP / 2)];
-const appCert = [H2("C. Certificate of Validation"), P("", { after: 200 }),
+let appCert = [H2("C. Certificate of Validation"), P("", { after: 200 }),
   P("CERTIFICATE OF VALIDATION", { align: AlignmentType.CENTER, bold: true, size: 30, color: SDO, after: 360 }),
   P(`This is to certify that the School Improvement Plan (SIP) ${YEARS} of ${S.name}${S.id ? " (School ID " + S.id + ")" : ""}, ${S.district || ""}, ${DIVN}, has been reviewed and validated in accordance with the guidelines on the enhanced School Improvement Planning process (DepEd Order No. 44, s. 2015) and the Division Education Development Plan.`, { size: BODY, after: 200 }),
   P("The plan is found to be aligned with the targets of the Division and is hereby recommended for implementation.", { after: 200 }),
@@ -446,6 +447,130 @@ const appTeam = [H2("D. School Planning Team Committee Members"),
   T(tw, [HR([H("Name", tw[0]), H("Position / Sector", tw[1]), H("Role", tw[2]), H("Signature", tw[3])], { header: true }),
     ...(D.team.length ? D.team : [[S.head, S.head_pos || "School Head", "Chairperson"]]).map((m) => HR([C(m[0], tw[0], { size: 18, bold: true }), C(m[1], tw[1], { size: 18 }), C(m[2], tw[2], { size: 18 }), C("", tw[3])], { h: 520 }))]),
   P("", { after: 400 }), T(s3, [HR([sig("Prepared by:", S.head, S.head_pos || "School Head", s3[0]), sig("Noted:", S.psds, S.psds_pos || "Public Schools District Supervisor", s3[1])])])];
+
+// ================================================================ SDO Aklan format (SIP_TEMPLATE.xlsx): Chapters 4, 4A, 4B, 5, 6, 7, SWOT and Cross SWOT
+if (SOT) {
+  const LAV = "BDD7EE", PEACH = "F8CBAD", yr = SO_YEARS, HEAD6 = { ...OC, 6: "Strategic Levers" };
+  const ocT = (o) => (o === 6 ? "STRATEGIC LEVERS" : `Outcome ${o}. ${OC[o]}`), small = { size: 15 };
+  const each = (fn) => { const rows = []; for (const o of [1, 2, 3, 4, 5, 6]) { const gs = SOT.groups.filter((g) => g.oc === o); if (gs.length) rows.push(...fn(o, gs)); } return rows; };
+  const soName = (x) => (/^SL/.test(x.no) ? `Strategic Lever ${x.no.slice(3)}. ` : `Strategic Objective ${x.no}. `);
+  const soCell = (x, w, o = {}) => C([new Paragraph({ alignment: AlignmentType.LEFT, spacing: { after: 0, line: 240 }, children: [R(soName(x), { size: 15, bold: true }), R(x.txt, { size: 15 })] })], w, o);
+  const mid = { size: 15, align: AlignmentType.CENTER, v: VerticalAlign.CENTER };
+  // the Book 2 narrative that belongs to an objective
+  const narrOf = (g) => { const list = g.ids.flatMap((id) => { const it = D.ind.find((i) => i.id === id); if (!it) return []; return D.ind.filter((i) => i.no === it.no && i.outcome === it.outcome && i.title === it.title); }); return list.find((i) => i.dash && i.dash.src !== "NA" && (i.strat || []).some((x) => x && (x[0] || x[1]))) || null; };
+  const N = new Map(SOT.groups.map((g) => [g, narrOf(g)]));
+  const GEN = { "O2.12": ["Inspect the electrical wiring of every classroom each year and repair defects at once.", "Request new connections and fixtures from the LGU and partners where needed."], "O3.9": ["Orient qualified learners and parents on JDVP and assist them in the requirements."], "O4.10": ["Conduct career guidance, tracer study and linkages with colleges and employers."], "O5.1": ["Hold skills bootcamps and mock assessments with TESDA-accredited centers."], "O5.4": ["Sign partnership agreements with industries for work immersion."], "O5.5": ["Post scholarship openings and help learners complete the requirements."], SL2: ["Prepare the SEF proposal with the Local School Board every year and report its use on time."], SL3: ["Submit the classroom needs of the school to the Division for possible PPP projects."] };
+  const stratOf = (g) => { const it = N.get(g), st = it ? it.strat.filter((x) => x && (x[0] || x[1])).map((x) => stripDot(x[1] || x[0]).replace(/,?\s*with quarterly targets checked at each SMEA/i, "").replace(/,?\s*through (the )?(Project|Program|Oplan|Brigada|Campaign)\b.*$/i, "")) : []; return st.length ? [...new Set(st)] : GEN[g.g] || ["Include this target in the Annual Implementation Plan and review it in the quarterly SMEA."]; };
+  const codesOf = (g) => { const it = N.get(g); return it ? [...new Set(it.strat.flatMap((x) => (x ? [x[2], ...(x[3] || [])] : [])).filter((c) => c && PPA[c]))] : []; };
+  const ppaTxt = (g) => codesOf(g).map((c) => ppaFull(c) + (PPA[c].desc ? " – " + stripDot(PPA[c].desc) : "")).slice(0, 3);
+  const fundOf = (g) => { const x = [...new Set(codesOf(g).flatMap((c) => D.fin.filter((e) => e[2] === c)).flatMap((e) => String(e[7] || "").replace(/\s*\([^)]*\)\s*/g, "").split(/[,/;]/)).map((v) => v.trim()).filter(Boolean))].slice(0, 5); return x.length ? x : ["MOOE"]; };
+  const MAT = (g) => (/^O1/.test(g.g) ? "training kits, certificates, ICT equipment" : /^O2\.(1|2|15|16|17|18|19)$/.test(g.g) ? "enrolment forms, LIS reports, home-visit forms" : /^O2\.3|O2\.22/.test(g.g) ? "food supplies, garden tools, weighing scale" : /^O2/.test(g.g) ? "supplies and materials, forms, facilities" : /^O3/.test(g.g) ? "reports, meeting supplies" : /^O4/.test(g.g) ? "learning materials, assessment tools, item analysis" : "reports and coordination letters");
+  const lead = (g) => { const it = N.get(g); return it ? WHO(it) : "School Head; Program Coordinators"; };
+  const when = (g) => (/^O2\.(1|15)$/.test(g.g) ? "January to August, every year until 2035" : /^O2\.8$/.test(g.g) ? "Start of every school year until 2035" : `Quarterly, 2026–${g.sos.some((x) => x.p[4]) ? 2035 : 2028}`);
+
+  // ----- Chapter 4: strategic objectives
+  const ow = [CWL];
+  const orows = [HR([H("Strategic Objectives", CWL)], { header: true }), ...each((o, gs) => [span(ocT(o), ow, { fill: LAV }), ...gs.flatMap((g) => [span(`${g.g}. ${g.txt}`, ow, { fill: PEACH, size: 16 }), ...g.sos.map((x) => HR([soCell(x, CWL)]))])])];
+  // ----- Chapter 4A: targets (number row, then the Division's percentage row)
+  const a = [Math.round(CWL * 0.33), Math.round(CWL * 0.17), Math.round(CWL * 0.09), ...yr.slice(1).map(() => Math.round(CWL * 0.082))]; a.push(CWL - sumw(a));
+  const arows = [HR([H("Strategic Objectives", a[0], { rowSpan: 3, size: 15 }), H("KPIs", a[1], { rowSpan: 3, size: 15 }), H("Baseline", a[2], { rowSpan: 2, size: 15 }), H("Performance Targets", sumw(a.slice(3)), { span: 5, size: 15 })], { header: true }),
+    HR([H("Basecamp 1", sumw(a.slice(3, 6)), { span: 3, size: 14 }), H("Basecamp 2", a[6], { size: 14 }), H("Basecamp 3", a[7], { size: 14 })], { header: true }),
+    HR([H("2024–2025", a[2], { size: 14 }), ...yr.map((y, k) => H(y, a[3 + k], { size: 14 }))], { header: true }),
+    ...each((o, gs) => [span(ocT(o), a, { fill: LAV }), ...gs.flatMap((g) => [span(`${g.g}. ${g.txt}`, a, { fill: PEACH, size: 16 }), ...g.sos.flatMap((x) => [
+      HR([soCell(x, a[0], { rowSpan: 2 }), C(x.kn, a[1], small), C(x.bn, a[2], mid), ...x.n.map((v, k) => C(v || "—", a[3 + k], mid))]),
+      HR([C(x.kp, a[1], small), C(x.bp, a[2], mid), ...x.p.map((v, k) => C(v || "—", a[3 + k], { ...mid, bold: true, fill: "F2F2F2" }))])])])])];
+  // ----- Chapter 4B: strategies, PPAs, timeline, output, resources, persons
+  const b = [0.2, 0.22, 0.18, 0.09, 0.13, 0.09].map((x) => Math.round(CWL * x)); b.push(CWL - sumw(b));
+  const bl = (xs, sz = 14) => xs.map((t) => new Paragraph({ alignment: AlignmentType.LEFT, spacing: { after: 30, line: 240 }, children: [R("• " + t, { size: sz })] }));
+  const outOf4 = (g) => g.sos.filter((x) => !x.na).slice(0, 6).map((x) => { const i = x.p[4] ? 4 : 2, n = x.n[i], what = x.kn.replace(/^Number of\s+/i, "").replace(/\s+who stay in school/, ""); return `${/^(____|All reported|\d)/.test(n) ? n + " " + (/^All/.test(n) ? "cases" : what.toLowerCase().replace(/ict|sgc|cpc|ppas|tvl|shs|als/gi, (m) => m.toUpperCase().replace("PPAS", "PPAs"))) + " – " : ""}${x.p[i]}${/Leaver/i.test(x.kp) ? " leaver rate" : ""} by ${yr[i]}`; });
+  const brows = [HR(["Strategic Objectives", "Strategies", "PPAs", "Indicative Timeline", "Expected Output", "Resources Needed", "Persons/Office Involved"].map((t, k) => H(t, b[k], { size: 14 })), { header: true }),
+    ...each((o, gs0) => { const gs = gs0.filter((g) => !g.na); return !gs.length ? [] : [span(ocT(o), b, { fill: LAV }), ...gs.flatMap((g) => { const p = ppaTxt(g); return [span(`${g.g}. ${g.txt}`, b, { fill: PEACH, size: 15 }),
+      HR([C(g.sos.filter((x) => !x.na).map((x) => new Paragraph({ alignment: AlignmentType.LEFT, spacing: { after: 50, line: 240 }, children: [R(soName(x), { size: 14, bold: true }), R(x.txt, { size: 14 })] })), b[0]), C(bl(stratOf(g)), b[1]), C(p.length ? bl(p) : bl(["School-initiated intervention"]), b[2]), C(when(g), b[3], { size: 14 }), C(bl(outOf4(g)), b[4]), C(`${fundOf(g).join(", ")}; ${MAT(g)}`, b[5], { size: 14 }), C(lead(g), b[6], { size: 14 })], { cantSplit: false })]; })]; })];
+  imp = [H1("IV. Improvement Plan"), H2("Strategic Objectives"),
+    P("The strategic objectives of the school under the five outcomes and the strategic levers of the Division Education Development Plan (DEDP).", { size: 20 }), T(ow, orows),
+    H2("4A. Key Performance Indicators (Targets)", true),
+    P("The percentages are the targets of the Schools Division of Aklan. The number of teachers, learners or facilities is that of the school. NDA = no data available; N/A = not applicable to the school; ____ = to be filled in by the school.", { size: 20 }), T(a, arows),
+    H2("4B. Strategic Directions, Strategies and Key Interventions", true),
+    P("Strategies are the priorities the school must focus on to meet each objective. The PPAs are the specific actions, and the expected outputs state what they will deliver.", { size: 20 }), T(b, brows)];
+
+  // ----- Chapter 5: financial plan by objective
+  const nrm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const gOfFin = (e) => { const t = nrm(String(e[1]).replace(/^[^:]{0,40}:\s*/, "")); let it = t.length > 12 ? D.ind.find((i) => i.outcome === e[0] && nrm(i.title).slice(0, 60) === t.slice(0, 60)) || D.ind.find((i) => nrm(i.title).slice(0, 40) === t.slice(0, 40)) : null;
+    const hit = (i) => i && SOT.groups.find((g) => !g.na && g.ids.some((id) => { const x = D.ind.find((q) => q.id === id); return x && x.no === i.no && x.outcome === i.outcome; }));
+    return hit(it) || hit(D.ind.find((i) => i.outcome === e[0] && (i.strat || []).some((q) => q && q[2] === e[2]))) || hit(D.ind.find((i) => (i.strat || []).some((q) => q && q[2] === e[2]))) || SOT.groups.find((g) => !g.na && g.oc === (e[0] || 3)); };
+  const w5 = [0.17, 0.17, 0.2, 0.055, 0.055, 0.055, 0.08, 0.08, 0.08].map((x) => Math.round(CWL * x)); w5.push(CWL - sumw(w5));
+  const f5 = [HR([H("Objectives (from strategy)", w5[0], { rowSpan: 2, size: 14 }), H("Intervention/ Attributed PPAs", w5[1], { rowSpan: 2, size: 14 }), H("Expected End Output", w5[2], { rowSpan: 2, size: 14 }), H("Annual Physical Target", sumw(w5.slice(3, 6)), { span: 3, size: 14 }), H("Annual Financial Requirements (₱)", sumw(w5.slice(6, 9)), { span: 3, size: 14 }), H("Fund Source", w5[9], { rowSpan: 2, size: 14 })], { header: true }),
+    HR(["2026", "2027", "2028", "2026", "2027", "2028"].map((y, k) => H(y, w5[3 + k], { size: 13 })), { header: true })];
+  const g5 = [0, 0, 0], placed = new Map(); for (const e of D.fin) { const g = gOfFin(e); if (!placed.has(g)) placed.set(g, []); placed.get(g).push(e); }
+  const money = (v) => (v ? Number(v).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "-");
+  const totRow = (t, v, fill) => HR([C(t, sumw(w5.slice(0, 6)), { span: 6, bold: true, fill, size: 15, align: AlignmentType.RIGHT }), ...v.map((x, j) => C(x >= 1e6 ? money(x).replace(/\.00$/, "") : money(x), w5[6 + j], { bold: true, fill, size: 14, align: AlignmentType.RIGHT })), C("", w5[9], { fill })]);
+  for (const o of [1, 2, 3, 4, 5, 6]) {
+    const gs = SOT.groups.filter((g) => g.oc === o && placed.has(g)); if (!gs.length) continue;
+    f5.push(span(ocT(o), w5, { fill: LAV, size: 16 })); const sub = [0, 0, 0];
+    for (const g of gs) {
+      f5.push(span(`${g.g}. ${g.txt}`, w5, { fill: PEACH, size: 15 }));
+      const es = placed.get(g);
+      es.forEach((e, n) => { const [, , code, lbl, obj, , outs, src] = e, name = lbl && code && PPA[code] ? (PPA[code].name === lbl ? ppaFull(code) : `${lbl} (under ${ppaFull(code)})`) : (lbl || ppaFull(code));
+        outs.forEach(([outp, , ph, fi], k) => { const cells = [];
+          if (k === 0) cells.push(C([P(`Strategic Objective${g.sos.length > 1 ? "s" : ""} ${g.sos.filter((x) => !x.na).map((x) => x.no).join(", ")}`, { bold: true, size: 14, after: 20, align: AlignmentType.LEFT, line: 240 }), P(/^as stated/i.test(obj || "") || !obj ? stratOf(g)[Math.min(n, stratOf(g).length - 1)] : obj, { size: 14, after: 0, align: AlignmentType.LEFT, line: 240 })], w5[0], { rowSpan: outs.length }), C(name, w5[1], { size: 14, bold: true, rowSpan: outs.length }));
+          cells.push(C(outp, w5[2], { size: 14 }), ...[1, 2, 3].map((j) => C(ph[j] == null ? "-" : ph[j], w5[2 + j], { size: 14, align: AlignmentType.CENTER })), ...[1, 2, 3].map((j) => { sub[j - 1] += fi[j] || 0; return C(money(fi[j]), w5[5 + j], { size: 14, align: AlignmentType.RIGHT }); }));
+          if (k === 0) cells.push(C(src, w5[9], { size: 13, rowSpan: outs.length })); f5.push(HR(cells)); }); });
+    }
+    sub.forEach((v, j) => (g5[j] += v)); f5.push(totRow(`Subtotal – ${o === 6 ? "Strategic Levers" : "Outcome " + o}`, sub, LBLUE));
+  }
+  f5.push(totRow("GRAND TOTAL", g5, GOLD));
+  fin = [H1("V. Financial Plan"), P("Annual physical targets and financial requirements of the programs, projects and activities (PPAs) that support the strategic objectives in Chapter IV.", { size: 20 }), ...(D.fin.some((e) => /estimated/i.test(e[7] || "")) ? [P("Amounts marked “estimated” are placeholders. Replace them with the amounts in the school's AIP before this plan is signed.", { size: 20, italic: true })] : []), D.fin.length ? T(w5, f5) : P("The financial plan will be added once the school's work and financial plan is encoded.", { italic: true })];
+
+  // ----- Chapter 6: MEA
+  const w6 = [0.2, 0.12, 0.065, 0.06, 0.06, 0.06, 0.13, 0.09, 0.105].map((x) => Math.round(CWL * x)); w6.push(CWL - sumw(w6));
+  const mid6 = { ...mid, size: 14 };
+  const FR = (g) => (/^O2\.(1|15|16|17|18|19)$/.test(g.g) ? "BOSY, monthly, EOSY" : /^O4/.test(g.g) ? "Per assessment period" : /^SL/.test(g.g) ? "Annual" : "Quarterly");
+  const ME = (g) => (/^O1/.test(g.g) ? "Quarterly SMEA; review of training, LAC and IPCRF records" : /^O2\.(1|2|15|16|17|18|19)$/.test(g.g) ? "Quarterly SMEA; validation of LIS enrolment and SF4 data" : /^O2\.(4|5|6|7|8)$/.test(g.g) ? "Quarterly SMEA; review of case records and minutes" : /^O2/.test(g.g) ? "Quarterly SMEA; ocular inspection and inventory check" : /^O3/.test(g.g) ? "Quarterly SMEA; Program Implementation Review (PIR)" : /^O4/.test(g.g) ? "Item analysis after every assessment; results reviewed in the SMEA" : "Annual review; Program Implementation Review (PIR)");
+  const m6 = [HR([H("Strategic Objectives", w6[0], { rowSpan: 3, size: 14 }), H("KPIs", w6[1], { rowSpan: 3, size: 14 }), H("Baseline", w6[2], { rowSpan: 2, size: 14 }), H("Performance Targets", sumw(w6.slice(3, 6)), { span: 3, size: 14 }), H("MOVs", w6[6], { rowSpan: 3, size: 14 }), H("Frequency of Data Collection", w6[7], { rowSpan: 3, size: 14 }), H("Data Provider/ Handler", w6[8], { rowSpan: 3, size: 14 }), H("M & E Strategy", w6[9], { rowSpan: 3, size: 14 })], { header: true }),
+    HR(["Basecamp 1", "Basecamp 2", "Basecamp 3"].map((t, k) => H(t, w6[3 + k], { size: 12 })), { header: true }), HR(["2024–2025", "2028", "2031", "2035"].map((t, k) => H(t, w6[2 + k], { size: 12 })), { header: true }),
+    ...each((o, gs0) => { const gs = gs0.filter((g) => !g.na); return !gs.length ? [] : [span(ocT(o), w6, { fill: LAV, size: 16 }), ...gs.flatMap((g) => [span(`${g.g}. ${g.txt}`, w6, { fill: PEACH, size: 15 }), ...g.sos.filter((x) => !x.na).flatMap((x) => [
+      HR([C([new Paragraph({ alignment: AlignmentType.LEFT, spacing: { after: 0, line: 240 }, children: [R(soName(x), { size: 14, bold: true }), R(x.txt, { size: 14 })] })], w6[0], { rowSpan: 2 }), C(x.kn, w6[1], { size: 14 }), C(x.bn, w6[2], mid6), ...[2, 3, 4].map((i, k) => C(x.n[i] || "—", w6[3 + k], mid6)), C(MOV(g.ids[0]), w6[6], { size: 13, rowSpan: 2 }), C(FR(g), w6[7], { size: 13, rowSpan: 2 }), C(lead(g), w6[8], { size: 13, rowSpan: 2 }), C(ME(g), w6[9], { size: 13, rowSpan: 2 })]),
+      HR([C(x.kp, w6[1], { size: 14 }), C(x.bp, w6[2], mid6), ...[2, 3, 4].map((i, k) => C(x.p[i] || "—", w6[3 + k], { ...mid6, bold: true, fill: "F2F2F2" }))])])])]; })];
+  smea = [H1("VI. Monitoring, Evaluation and Adjustment (MEA)"), P("The school monitors its targets every quarter. Results are reviewed in the SMEA and the Program Implementation Review, and strategies and activities are adjusted when targets are not on track.", { size: 20 }), T(w6, m6)];
+
+  // ----- Chapter 7: risks
+  const w7 = [0.3, 0.085, 0.085, 0.1, 0.09].map((x) => Math.round(CWL * x)); w7.push(CWL - sumw(w7));
+  const LV = (n) => (n >= 15 ? "High" : n >= 8 ? "Medium" : "Low"), k7 = [HR(["Identified Risk", "Probability", "Impact", "Overall Risk Rating", "Level", "Mitigation Strategies"].map((t, k) => H(t, w7[k], { size: 15 })), { header: true })];
+  let cntR = 0;
+  k7.push(...each((o, gs) => { const seen = new Set(), rows = []; for (const g of gs) { const it = N.get(g); if (g.na || !it || !it.swot || !it.swot.T || seen.has(it.swot.T)) continue; seen.add(it.swot.T); cntR++;
+    const pr = 2 + (seed("p" + it.id) % 3), im = 3 + (seed("i" + it.id) % 3), n = pr * im;
+    rows.push(HR([C(it.swot.T.replace(/\bIF\b/g, "If").replace(/\bTHEN\b/g, "then"), w7[0], { size: 15 }), C(pr, w7[1], mid), C(im, w7[2], mid), C(n, w7[3], { ...mid, bold: true }), C(LV(n), w7[4], { ...mid, bold: true, fill: n >= 15 ? "FBE4D5" : n >= 8 ? "FFF2CC" : "E2EFDA" }), C(bl(stratOf(g).slice(0, 3), 15), w7[5])])); }
+    return rows.length ? [span(ocT(o), w7, { fill: LAV, size: 16 }), ...rows] : []; }));
+  risk = [H1("VII. Risk Management"), P("Each risk is rated by its probability and impact (1 lowest – 5 highest). The overall risk rating is probability × impact: 1–7 Low, 8–14 Medium, 15–25 High. The School Planning Team confirms the ratings.", { size: 20 }), cntR ? T(w7, k7) : P("No risks were listed.", { italic: true })];
+
+  // ----- Certificates of Validation and Approval (the Division's forms)
+  const dist = S.district ? (/^District/i.test(S.district) ? S.district : "District of " + S.district) : "____________________", CT = (t) => P(t, { align: AlignmentType.CENTER, bold: true, size: 30, color: SDO, before: 300, after: 360 }), J = (t) => P(t, { after: 220, indent: { firstLine: 720 } });
+  const who1 = (n, p, w) => C([P(n || "____________________", { bold: true, size: 21, align: AlignmentType.CENTER, after: 0 }), P(p, { size: 18, align: AlignmentType.CENTER, after: 0 })], w, { noBorder: true });
+  appCert = [H2("C. Certificate of Validation and Certificate of Approval"), CT("CERTIFICATE OF VALIDATION"),
+    J(`This is to certify that the School Improvement Plan (SIP) for CY 2026–2035 of ${S.name}, under the ${dist}, has been reviewed, verified, and validated by the District Planning Team on ____________________.`),
+    J("The validation covered the completeness and accuracy of the identified school improvement priorities, objectives, targets, Programs, Activities, and Projects (PAPs), and other relevant contents of the SIP, including their alignment with the Quality Basic Education Development Plan (QBEDP) and the Division Education Development Plan (DEDP)."),
+    J("Following the evaluation and validation conducted, the District Planning Team hereby certifies that the School Improvement Plan has satisfactorily met the prescribed requirements and is hereby VALIDATED for implementation and subsequent monitoring."),
+    J("This certification is issued upon the request of the concerned school as official documentation of the completed district-level validation of its School Improvement Plan."),
+    J("Issued this _____ day of ______________ 2027 at __________________________, Aklan, Philippines."), P("", { after: 500 }),
+    T([CWP], [HR([who1(S.psds, "Public Schools District Supervisor / Principal-in-Charge\nChairman, District Planning Team", CWP)])]), brk(),
+    CT("CERTIFICATE OF APPROVAL"),
+    J(`This is to certify that the School Improvement Plan (SIP) for CY 2026–2035 of ${S.name}, ${dist}, has undergone district-level review and validation and has been approved by the Public Schools District Supervisor.`),
+    J("The submitted plan has also undergone final review and verification by the Division Planning and Research Section to ensure its completeness and alignment with the Quality Basic Education Development Plan (QBEDP) and the Division Education Development Plan (DEDP)."),
+    P("Recommending Approval:", { before: 300, after: 560 }), T([CWP], [HR([who1("LUZ U. BANSON, EdD, CESO VI", "Assistant Schools Division Superintendent", CWP)])]),
+    P("Approved:", { before: 500, after: 560 }), T([CWP], [HR([who1(!S.sds || /BUENAFE/i.test(S.sds) ? "FELICIANO C. BUENAFE Jr., PhD, CESO V" : S.sds, "Schools Division Superintendent", CWP)])])];
+
+  // ----- Appendices: SWOT and Cross SWOT per objective
+  const half2 = Math.floor(CWP / 2), hw = [half2, CWP - half2], hl = Math.floor(CWL / 2), lw = [hl, CWL - hl];
+  const box = (g, W, cells, heads) => { const pn = codesOf(g).slice(0, 2).map(ppaFull).join("; "); return [span(`${g.g}. ${g.txt}`, W, { fill: PEACH, size: 16 }), span(`Name of PPA: ${pn || "School-initiated intervention"}`, W, { fill: "FFFFFF", size: 16 }),
+    ...[0, 2].flatMap((k) => [HR([C(heads[k], W[0], { bold: true, fill: LBLUE, size: 16, align: AlignmentType.CENTER }), C(heads[k + 1], W[1], { bold: true, fill: LBLUE, size: 16, align: AlignmentType.CENTER })]), HR([cells[k], cells[k + 1]].map((t, j) => C([new Paragraph({ alignment: AlignmentType.LEFT, spacing: { after: 0, line: 240 }, children: swotRuns(t, { size: 16 }) })], W[j])))])]; };
+  const sws = (W, heads, mk) => each((o, gs) => { const seen = new Set(), x = gs.filter((g) => !g.na && N.get(g) && N.get(g).swot && N.get(g).swot.S && !seen.has(N.get(g)) && seen.add(N.get(g))); return x.length ? [span(ocT(o), W, { fill: LAV }), ...x.flatMap((g) => box(g, W, mk(g, N.get(g).swot), heads))] : []; });
+  const it2 = (x) => String(x || "").replace(/\bIF\b/g, "If").replace(/\bTHEN\b/g, "then");
+  appSwot = [H1("Appendices"), H2("A. SWOT Analysis"), P("Strengths, weaknesses, opportunities and threats of the school for each strategic objective.", { size: 20 }), T(hw, sws(hw, ["Strengths", "Weaknesses", "Opportunities", "Threats"], (g, w) => [w.S, w.W, it2(w.O), it2(w.T)]))];
+  const factOf = (x) => lc(stripDot(String(x || "").split(/,?\s*which (?:led|resulted) to/i)[0]).replace(/^(however|still),\s*/i, "")), cond = (x) => lc(stripDot(it2(x).replace(/^If\s+/i, "").split(/,?\s*then\s/i)[0]));
+  appCross = [H2("B. Cross SWOT Analysis"), P("How the school uses its strengths and opportunities, improves its weaknesses, and prepares for threats.", { size: 20 }), T(lw, sws(lw, ["S–O (Growth)", "W–O (Improvement)", "S–T (Defense)", "W–T (Survival)"], (g, w) => { const st = stratOf(g).map((x) => lc(x)), at = (i) => st[i % st.length], pn = codesOf(g).map(ppaFull), via = (i) => (pn.length ? ` through ${pn[i % pn.length]}` : "");
+    return [`Build on the strength that ${factOf(w.S)}, and use the opportunity when ${cond(w.O)}: ${at(0)}${via(0)}.`, `Improve the weakness that ${factOf(w.W)} with the support available when ${cond(w.O)}: ${at(1)}${via(1)}.`,
+      `Rely on the strength that ${factOf(w.S)} so that the target is kept even if ${cond(w.T)}: ${at(2)}${via(0)}.`, `Lessen the weakness that ${factOf(w.W)} and prepare in case ${cond(w.T)}: ${st.length > 3 ? at(3) : "review the plan in the quarterly SMEA and adjust the activities"}${st.length > 3 ? via(1) : ""}.`]; }))];
+}
 
 // ================================================================ header / footer per major part
 const partHeader = (no, title, W) => new Header({ children: [T([1300, W - 1300], [HR([
